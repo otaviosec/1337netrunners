@@ -9,251 +9,252 @@
 #include <math.h>
 #include <stdio.h>
 
-static void switch_cam(GameState *g, int idx) {
-    if (idx < 0) idx = MAX_CAMERAS - 1;
-    if (idx >= MAX_CAMERAS) idx = 0;
+static void select_cam(GameState *g, int idx) {
+    int n = g->facility.cam_count;
+    if (n <= 0) return;
+    if (idx < 0) idx = n - 1;
+    if (idx >= n) idx = 0;
     if (g->cam.active_cam != idx) {
         g->cam.active_cam = idx;
-        g->cam.pan_x = 0.0f;
-        g->cam.scan_progress = 0.0f;
-        g->cam.static_burst = 0.22f;
+        g->cam.static_burst = 0.20f;
         AudioPlay(SFX_MOVE, g->settings.sfx_enabled);
+        /* Auto-focus first living guard in this room if any */
+        int rid = g->facility.cams[idx].room_id;
+        for (int i = 0; i < g->facility.guard_count; i++) {
+            if (g->facility.guards[i].room_id == rid &&
+                g->facility.guards[i].state != GUARD_DEAD &&
+                g->facility.guards[i].state != GUARD_KNOCKED_OUT) {
+                g->cam.selected_guard = i;
+                break;
+            }
+        }
     }
 }
 
 void AppCamerasUpdate(GameState *g, float dt, Rectangle win) {
     CameraState *c = &g->cam;
+    Facility *f = &g->facility;
+
     if (c->static_burst > 0.0f) {
         c->static_burst -= dt;
         if (c->static_burst < 0.0f) c->static_burst = 0.0f;
     }
 
-    /* Camera selection via 1-4 or Up/Down */
-    if (IsKeyPressed(KEY_ONE))   switch_cam(g, 0);
-    if (IsKeyPressed(KEY_TWO))   switch_cam(g, 1);
-    if (IsKeyPressed(KEY_THREE)) switch_cam(g, 2);
-    if (IsKeyPressed(KEY_FOUR))  switch_cam(g, 3);
-    if (IsKeyPressed(KEY_UP)   || IsKeyPressed(KEY_W)) switch_cam(g, c->active_cam - 1);
-    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) switch_cam(g, c->active_cam + 1);
+    Rectangle feed = {win.x + 8.0f, win.y + 8.0f, 366.0f, 206.0f};
+    if (GfxMouseInRect(feed)) g->cursor_style = CURSOR_RETICLE;
 
-    /* Camera pan left/right */
-    if (IsKeyDown(KEY_LEFT)  || IsKeyDown(KEY_A)) c->pan_x -= 45.0f * dt;
-    if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) c->pan_x += 45.0f * dt;
-    if (c->pan_x < -28.0f) c->pan_x = -28.0f;
-    if (c->pan_x >  28.0f) c->pan_x =  28.0f;
+    /* Camera hotkeys 1..6 */
+    if (IsKeyPressed(KEY_ONE))   select_cam(g, 0);
+    if (IsKeyPressed(KEY_TWO))   select_cam(g, 1);
+    if (IsKeyPressed(KEY_THREE)) select_cam(g, 2);
+    if (IsKeyPressed(KEY_FOUR))  select_cam(g, 3);
+    if (IsKeyPressed(KEY_FIVE))  select_cam(g, 4);
+    if (IsKeyPressed(KEY_SIX))   select_cam(g, 5);
+    if (IsKeyPressed(KEY_LEFT)  || IsKeyPressed(KEY_A)) select_cam(g, c->active_cam - 1);
+    if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) select_cam(g, c->active_cam + 1);
 
-    /* Filter mode toggle */
+    /* Cycle selectable guards in facility */
+    if (IsKeyPressed(KEY_UP)   || IsKeyPressed(KEY_W)) {
+        c->selected_guard = (c->selected_guard + f->guard_count - 1) % f->guard_count;
+        AudioPlay(SFX_MOVE, g->settings.sfx_enabled);
+    }
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) {
+        c->selected_guard = (c->selected_guard + 1) % f->guard_count;
+        AudioPlay(SFX_MOVE, g->settings.sfx_enabled);
+    }
+
     if (IsKeyPressed(KEY_F)) {
         c->filter = (CamFilter)((c->filter + 1) % CAM_FILTER_COUNT);
         c->static_burst = 0.14f;
         AudioPlay(SFX_SELECT, g->settings.sfx_enabled);
     }
 
-    /* Zoom toggle */
-    if (IsKeyPressed(KEY_Z)) {
-        c->zoom = (c->zoom > 1.1f) ? 1.0f : 1.28f;
+    /* Clicking inside live CCTV feed selects nearest guard in view */
+    if (GfxClickedRect(feed) && f->cam_count > 0) {
+        const FacilityRoom *rm = &f->rooms[f->cams[c->active_cam].room_id];
+        float scale = feed.width / 11.5f;
+        float cam_cx = (float)rm->x + (float)rm->w * 0.5f;
+        float cam_cy = (float)rm->y + (float)rm->h * 0.5f;
+        float ox = feed.x + feed.width * 0.5f - cam_cx * scale;
+        float oy = feed.y + feed.height * 0.5f - cam_cy * scale;
+        Vector2 mp = GfxMousePos();
+        int best = -1;
+        float best_d = 32.0f;
+        for (int i = 0; i < f->guard_count; i++) {
+            float gx = ox + f->guards[i].base.x * scale;
+            float gy = oy + f->guards[i].base.y * scale - scale * 0.35f;
+            float d = hypotf(mp.x - gx, mp.y - gy);
+            if (d < best_d) { best_d = d; best = i; }
+        }
+        if (best >= 0) {
+            c->selected_guard = best;
+            AudioPlay(SFX_SELECT, g->settings.sfx_enabled);
+        }
+    }
+
+    /* Bottom camera tabs (CAM-01..CAM-06) */
+    for (int i = 0; i < f->cam_count; i++) {
+        Rectangle tb = {win.x + 8.0f + (float)i * 61.5f, win.y + 218.0f, 58.0f, 20.0f};
+        if (GfxMouseInRect(tb)) g->cursor_style = CURSOR_HAND;
+        if (GfxClickedRect(tb)) select_cam(g, i);
+    }
+
+    /* Right sidebar interactive buttons */
+    float sx = win.x + 382.0f;
+    Rectangle prev_g   = {sx,       win.y + 122.0f, 70.0f, 20.0f};
+    Rectangle next_g   = {sx + 76,  win.y + 122.0f, 70.0f, 20.0f};
+    Rectangle hijack_b = {sx,       win.y + 150.0f, 146.0f, 30.0f};
+    Rectangle filter_b = {sx,       win.y + 186.0f, 146.0f, 24.0f};
+    Rectangle regen_b  = {sx,       win.y + 216.0f, 146.0f, 26.0f};
+    Rectangle breach_b = {sx,       win.y + 248.0f, 146.0f, 24.0f};
+
+    if (GfxMouseInRect(prev_g) || GfxMouseInRect(next_g) || GfxMouseInRect(hijack_b) ||
+        GfxMouseInRect(filter_b) || GfxMouseInRect(regen_b) || GfxMouseInRect(breach_b)) {
+        g->cursor_style = CURSOR_HAND;
+    }
+
+    if (GfxClickedRect(prev_g)) {
+        c->selected_guard = (c->selected_guard + f->guard_count - 1) % f->guard_count;
+        AudioPlay(SFX_MOVE, g->settings.sfx_enabled);
+    }
+    if (GfxClickedRect(next_g)) {
+        c->selected_guard = (c->selected_guard + 1) % f->guard_count;
         AudioPlay(SFX_MOVE, g->settings.sfx_enabled);
     }
 
-    /* Sidebar camera buttons */
-    float sx = win.x + 398.0f;
-    for (int i = 0; i < MAX_CAMERAS; i++) {
-        Rectangle r = {sx, win.y + 8.0f + (float)i * 34.0f, 130.0f, 28.0f};
-        if (GfxClickedRect(r)) switch_cam(g, i);
+    /* LAUNCH FIRST-PERSON NEURAL BODY HIJACK! */
+    if (GfxClickedRect(hijack_b) || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
+        if (FacilityStartHijack(f, c->selected_guard)) {
+            AudioPlay(SFX_BREACH_OK, g->settings.sfx_enabled);
+            GameSetScreen(g, SCREEN_FPS_HIJACK);
+            return;
+        } else {
+            AudioPlay(SFX_DENY, g->settings.sfx_enabled);
+            GameNotify(g, "GUARDA INCAPACITADO // SELECIONE UM GUARDA ATIVO");
+        }
     }
 
-    /* Filter & Zoom buttons */
-    Rectangle filter_btn = {sx, win.y + 150.0f, 130.0f, 24.0f};
-    Rectangle zoom_btn   = {sx, win.y + 180.0f, 130.0f, 24.0f};
-    Rectangle scan_btn   = {sx, win.y + 214.0f, 130.0f, 30.0f};
-    Rectangle hack_btn   = {sx, win.y + 250.0f, 130.0f, 28.0f};
-
-    if (GfxClickedRect(filter_btn)) {
+    if (GfxClickedRect(filter_b)) {
         c->filter = (CamFilter)((c->filter + 1) % CAM_FILTER_COUNT);
         c->static_burst = 0.14f;
         AudioPlay(SFX_SELECT, g->settings.sfx_enabled);
     }
-    if (GfxClickedRect(zoom_btn)) {
-        c->zoom = (c->zoom > 1.1f) ? 1.0f : 1.28f;
-        AudioPlay(SFX_MOVE, g->settings.sfx_enabled);
+
+    /* Regenerate brand-new procedural corporation in real time! */
+    if (GfxClickedRect(regen_b) || IsKeyPressed(KEY_G)) {
+        uint32_t new_seed = f->seed * 1664525u + (uint32_t)(g->time_sec * 1000.0f) + 1013904223u;
+        int next_corp = (f->corp_index + 1) % 6;
+        FacilityGenerate(f, new_seed, next_corp);
+        c->active_cam = 0;
+        c->selected_guard = 0;
+        c->static_burst = 0.30f;
+        AudioPlay(SFX_SCAN, g->settings.sfx_enabled);
+        GameNotify(g, "NOVA EMPRESA GERADA PROCEDURALMENTE EM TEMPO REAL!");
     }
 
-    /* Hold SPACE / ENTER or hold click on SCAN button (or click feed target) to extract intel */
-    Rectangle feed = {win.x + 8.0f, win.y + 8.0f, 382.0f, 215.0f};
-    bool scanning = !c->scanned[c->active_cam] &&
-                    (IsKeyDown(KEY_SPACE) || IsKeyDown(KEY_ENTER) ||
-                     (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && (GfxMouseInRect(scan_btn) || GfxMouseInRect(feed))));
-
-    if (scanning) {
-        c->scan_progress += dt * 0.85f;
-        if (c->scan_progress >= 1.0f) {
-            c->scan_progress = 1.0f;
-            c->scanned[c->active_cam] = true;
-            g->stats.credits += 150;
-            g->stats.cred    += 5;
-            g->stats.intel_tagged++;
-            AudioPlay(SFX_BREACH_OK, g->settings.sfx_enabled);
-            const CameraInfo *ci = DataGetCamera(c->active_cam);
-            char msg[128];
-            snprintf(msg, sizeof(msg), "INTEL EXTRACTED [%s]: +150 ED // ICE TIMER +6S ON LINKED NODE", ci->id);
-            GameNotify(g, msg);
-        }
-    } else if (c->scan_progress > 0.0f && !c->scanned[c->active_cam]) {
-        c->scan_progress -= dt * 0.6f;
-        if (c->scan_progress < 0.0f) c->scan_progress = 0.0f;
-    }
-
-    if (GfxClickedRect(hack_btn)) {
-        int node = DataGetCamera(c->active_cam)->linked_node;
-        g->selected_node = node;
-        AppTerminalStartBreach(g, node);
+    if (GfxClickedRect(breach_b)) {
+        g->selected_node = f->corp_index % MAX_NODES;
+        AppTerminalStartBreach(g, g->selected_node);
     }
 }
 
 void AppCamerasDraw(const GameState *g, Rectangle win) {
-    const CameraState *c  = &g->cam;
-    const CameraInfo  *ci = DataGetCamera(c->active_cam);
+    const CameraState *c = &g->cam;
+    const Facility    *f = &g->facility;
 
-    Rectangle feed = {win.x + 8.0f, win.y + 8.0f, 382.0f, 215.0f};
-    DrawRectangleRec(feed, COL_BG_DEEP);
+    Rectangle feed = {win.x + 8.0f, win.y + 8.0f, 366.0f, 206.0f};
+    FacilityDrawCameraView(f, c->active_cam, feed, (int)c->filter, g->time_sec, c->selected_guard);
 
-    /* Render realistic pixel-art CCTV feed with pan/zoom and filter tint */
-    Texture2D tex = AssetsGetCamera(c->active_cam);
-    Color tint = WHITE;
-    if (c->filter == CAM_FILTER_NIGHTVIS) tint = (Color){130, 255, 165, 255};
-    else if (c->filter == CAM_FILTER_THERMAL) tint = (Color){255, 145, 95, 255};
-    else if (c->filter == CAM_FILTER_DECRYPT) tint = (Color){145, 220, 255, 255};
-
-    BeginScissorMode((int)feed.x, (int)feed.y, (int)feed.width, (int)feed.height);
-    if (tex.id != 0) {
-        float z = (c->zoom > 1.0f) ? c->zoom : 1.0f;
-        float sw = (float)tex.width / z;
-        float sh = (float)tex.height / z;
-        float sx = ((float)tex.width - sw) * 0.5f + c->pan_x;
-        if (sx < 0) sx = 0;
-        if (sx + sw > (float)tex.width) sx = (float)tex.width - sw;
-        float sy = ((float)tex.height - sh) * 0.5f;
-        DrawTexturePro(tex, (Rectangle){sx, sy, sw, sh}, feed, (Vector2){0, 0}, 0.0f, tint);
-    }
-
-    /* Live animated elements over the CCTV feed: patrolling security drone & spotlight! */
-    float dx = feed.x + 60.0f + (0.5f + 0.5f * sinf(g->time_sec * 0.65f + (float)c->active_cam)) * 260.0f;
-    float dy = feed.y + 38.0f + sinf(g->time_sec * 2.1f) * 8.0f;
-    /* Drone spotlight beam */
-    DrawTriangle(
-        (Vector2){dx, dy + 4},
-        (Vector2){dx - 24, dy + 72},
-        (Vector2){dx + 24, dy + 72},
-        (Color){120, 228, 255, 26}
-    );
-    /* Crisp pixel drone silhouette */
-    DrawRectangle((int)dx - 5, (int)dy, 10, 4, (Color){18, 26, 36, 255});
-    DrawRectangle((int)dx - 7, (int)dy + 1, 14, 1, COL_TEXT_DIM);
-    DrawPixel((int)dx, (int)dy + 2, ((int)(g->time_sec * 6.0f) % 2) ? COL_CRIMSON : COL_CYAN);
-
-    /* Rain inside CCTV feed */
-    if (g->settings.rain_fx) {
-        GfxDrawRain(g->time_sec, 0.7f, feed);
-    }
-
-    /* Filter overlays */
-    if (c->filter == CAM_FILTER_NIGHTVIS) {
-        DrawRectangleRec(feed, (Color){10, 45, 18, 42});
-    } else if (c->filter == CAM_FILTER_THERMAL) {
-        DrawRectangleRec(feed, (Color){55, 12, 65, 58});
-    } else if (c->filter == CAM_FILTER_DECRYPT) {
-        for (int y = (int)feed.y; y < (int)(feed.y + feed.height); y += 16) {
-            DrawLine((int)feed.x, y, (int)(feed.x + feed.width), y, (Color){72, 224, 248, 35});
-        }
-    }
-
-    /* Recon Target Reticle */
-    int tx = (int)(feed.x + (float)ci->target_x - c->pan_x * 0.7f);
-    int ty = (int)(feed.y + (float)ci->target_y);
-    bool tagged = c->scanned[c->active_cam];
-    Color rc = tagged ? COL_GREEN : COL_AMBER;
-    int rsz = tagged ? 14 : (14 + (int)(2.0f * sinf(g->time_sec * 6.0f)));
-    DrawRectangleLines(tx - rsz, ty - rsz, rsz * 2, rsz * 2, rc);
-    DrawLine(tx - rsz - 5, ty, tx - rsz + 3, ty, rc);
-    DrawLine(tx + rsz - 3, ty, tx + rsz + 5, ty, rc);
-    DrawLine(tx, ty - rsz - 5, tx, ty - rsz + 3, rc);
-    DrawLine(tx, ty + rsz - 3, tx, ty + rsz + 5, rc);
-    UiMicro(tagged ? "INTEL TAGGED" : "TARGET", tx - 18, ty - rsz - 10, rc);
-
-    /* Progress ring/bar while scanning */
-    if (c->scan_progress > 0.01f && !tagged) {
-        DrawRectangle(tx - 24, ty + rsz + 4, 48, 5, COL_PANEL_DARK);
-        DrawRectangle(tx - 23, ty + rsz + 5, (int)(46.0f * c->scan_progress), 3, COL_CYAN);
-    }
-
-    /* Camera static burst when switching */
+    /* Static burst on camera switch */
     if (c->static_burst > 0.0f) {
+        BeginScissorMode((int)feed.x, (int)feed.y, (int)feed.width, (int)feed.height);
         for (int y = (int)feed.y; y < (int)(feed.y + feed.height); y += 6) {
-            GfxDrawNoiseBar(y, 2, g->time_sec + (float)y, (Color){180, 230, 255, 110});
+            GfxDrawNoiseBar(y, 2, g->time_sec + (float)y, (Color){180, 230, 255, 115});
         }
+        EndScissorMode();
     }
 
-    /* CCTV Corner Brackets & Telemetry HUD */
+    /* Live CCTV HUD overlays on top of procedural corporate room */
     int fx = (int)feed.x, fy = (int)feed.y, fw = (int)feed.width, fh = (int)feed.height;
-    DrawRectangle(fx + 6, fy + 6, 12, 1, COL_CYAN);
-    DrawRectangle(fx + 6, fy + 6, 1, 12, COL_CYAN);
-    DrawRectangle(fx + fw - 18, fy + 6, 12, 1, COL_CYAN);
-    DrawRectangle(fx + fw - 7, fy + 6, 1, 12, COL_CYAN);
-    DrawRectangle(fx + 6, fy + fh - 7, 12, 1, COL_CYAN);
-    DrawRectangle(fx + 6, fy + fh - 18, 1, 12, COL_CYAN);
-    DrawRectangle(fx + fw - 18, fy + fh - 7, 12, 1, COL_CYAN);
-    DrawRectangle(fx + fw - 7, fy + fh - 18, 1, 12, COL_CYAN);
-
-    /* Live REC indicator + Timestamp */
-    if (((int)(g->time_sec * 2.0f) % 2) == 0) {
-        DrawRectangle(fx + 12, fy + 12, 5, 5, COL_CRIMSON);
-    }
-    UiMicro("REC", fx + 21, fy + 11, COL_TEXT);
-
-    char ts[48];
-    int sec = (int)g->time_sec;
-    snprintf(ts, sizeof(ts), "%s // 2089-11-26 23:%02d:%02d", ci->id, 14 + (sec / 60) % 45, sec % 60);
-    UiMicro(ts, fx + fw - UiMicroWidth(ts) - 12, fy + 11, COL_TEXT);
-
-    static const char *kFilterNames[CAM_FILTER_COUNT] = {"STD", "NIGHT-VIS", "THERMAL", "DECRYPT"};
-    char mode[48];
-    snprintf(mode, sizeof(mode), "MODE:%s  ZOOM:%.1fX", kFilterNames[c->filter], c->zoom);
-    UiMicro(mode, fx + 12, fy + fh - 16, COL_CYAN);
-
-    EndScissorMode();
     DrawRectangleLinesEx(feed, 1.0f, COL_CYAN);
 
-    /* Bottom feed intel info bar */
-    UiPanel((Rectangle){win.x + 8, win.y + 229, 382, 58}, COL_PANEL_DARK, COL_BORDER, COL_TEAL);
-    UiMicro(ci->district, (int)win.x + 16, (int)win.y + 236, COL_CYAN);
-    UiMicro(ci->location, (int)win.x + 16, (int)win.y + 248, COL_TEXT_DIM);
-    UiMicro(c->scanned[c->active_cam] ? ci->intel_note : ci->target_label,
-            (int)win.x + 16, (int)win.y + 263, c->scanned[c->active_cam] ? COL_GREEN : COL_AMBER);
-    UiMicro("ARROWS: PAN/SWITCH  F: FILTER  Z: ZOOM  HOLD CLICK/SPACE: SCAN",
-            (int)win.x + 16, (int)win.y + 275, COL_TEXT_MUTED);
+    if (((int)(g->time_sec * 2.0f) % 2) == 0) {
+        DrawRectangle(fx + 8, fy + 8, 5, 5, COL_CRIMSON);
+    }
+    const FacilityRoom *rm = &f->rooms[f->cams[c->active_cam].room_id];
+    char top_l[64];
+    snprintf(top_l, sizeof(top_l), "REC %s // %s", f->cams[c->active_cam].label, rm->name);
+    UiMicro(top_l, fx + 17, fy + 7, COL_TEXT);
 
-    /* Right Camera Control Sidebar */
-    float sx = win.x + 398.0f;
-    for (int i = 0; i < MAX_CAMERAS; i++) {
-        const CameraInfo *item = DataGetCamera(i);
-        Rectangle r = {sx, win.y + 8.0f + (float)i * 34.0f, 130.0f, 28.0f};
+    UiMicro(f->corp_name, fx + fw - UiMicroWidth(f->corp_name) - 8, fy + 7, COL_AMBER);
+
+    static const char *kFilterNames[CAM_FILTER_COUNT] = {"STD", "NIGHT-VIS", "THERMAL", "DECRYPT"};
+    char bot_l[64];
+    snprintf(bot_l, sizeof(bot_l), "%s  |  MODE:%s", f->floor_label, kFilterNames[c->filter]);
+    UiMicro(bot_l, fx + 8, fy + fh - 12, COL_CYAN);
+
+    /* Camera room selector tabs */
+    for (int i = 0; i < f->cam_count; i++) {
+        Rectangle tb = {win.x + 8.0f + (float)i * 61.5f, win.y + 218.0f, 58.0f, 20.0f};
         bool sel = (i == c->active_cam);
-        UiPanel(r, sel ? COL_PANEL_HI : COL_PANEL, sel ? COL_CYAN : COL_BORDER,
-                c->scanned[i] ? COL_GREEN : (sel ? COL_CYAN : COL_BORDER_DIM));
-        UiMicro(item->id, (int)r.x + 8, (int)r.y + 5, sel ? COL_TEXT : COL_TEXT_DIM);
-        UiMicro(c->scanned[i] ? "INTEL OK" : "LIVE", (int)r.x + 74, (int)r.y + 5,
-                c->scanned[i] ? COL_GREEN : COL_AMBER);
-        char dist_short[20];
-        snprintf(dist_short, sizeof(dist_short), "%.18s", item->district);
-        UiMicro(dist_short, (int)r.x + 8, (int)r.y + 16, COL_TEXT_MUTED);
+        DrawRectangleRec(tb, sel ? COL_PANEL_HI : COL_PANEL_DARK);
+        DrawRectangleLinesEx(tb, 1.0f, sel ? COL_CYAN : COL_BORDER);
+        UiMicro(f->cams[i].label, (int)tb.x + 11, (int)tb.y + 6, sel ? COL_CYAN : COL_TEXT_DIM);
     }
 
-    UiButton((Rectangle){sx, win.y + 150, 130, 24}, "FILTER", kFilterNames[c->filter], false, COL_CYAN);
-    UiButton((Rectangle){sx, win.y + 180, 130, 24}, "ZOOM", c->zoom > 1.1f ? "1.3X" : "1.0X", false, COL_CYAN);
-    UiButton((Rectangle){sx, win.y + 214, 130, 30},
-             c->scanned[c->active_cam] ? "SCANNED" : "HOLD SCAN",
-             c->scanned[c->active_cam] ? "OK" : "INTEL",
-             !c->scanned[c->active_cam],
-             c->scanned[c->active_cam] ? COL_GREEN : COL_AMBER);
-    UiButton((Rectangle){sx, win.y + 250, 130, 28}, "BREACH NODE", "HACK", false, COL_CRIMSON);
+    /* Bottom tactical tip box */
+    UiPanel((Rectangle){win.x + 8, win.y + 242, 366, 36}, COL_PANEL_DARK, COL_BORDER_DIM, COL_AMBER);
+    UiMicro("CLIQUE EM UM GUARDA NA CAMERA OU USE SETAS", (int)win.x + 16, (int)win.y + 248, COL_TEXT);
+    UiMicro("INVADA O CORPO EM 1A PESSOA -> MATE, NOCAUTEIE OU DESMEMBRE!", (int)win.x + 16, (int)win.y + 261, COL_AMBER);
+
+    /* Right Inspector Panel: Realistic Pixel-Art Guard Preview + Unique Implant! */
+    float sx = win.x + 382.0f;
+    const GuardObj *sg = &f->guards[c->selected_guard];
+    const GuardImplantSpec *sp = GuardGetImplantSpec(sg->implant);
+
+    UiPanel((Rectangle){sx, win.y + 8, 146, 110}, COL_PANEL_DARK, sp->accent, sp->accent);
+    /* Guard realistic pixel-art sprite portrait/full-body */
+    Rectangle gbox = {sx + 6, win.y + 14, 54, 72};
+    DrawRectangleRec(gbox, (Color){5, 10, 18, 255});
+    GuardDrawModularSprite(sg, gbox, WHITE, false, LIMB_TORSO);
+    DrawRectangleLinesEx(gbox, 1.0f, COL_BORDER);
+
+    UiMicro(sg->callsign, (int)sx + 64, (int)win.y + 14, COL_TEXT);
+    const char *st_txt = (sg->state == GUARD_DEAD) ? "DEAD"
+                       : (sg->state == GUARD_KNOCKED_OUT ? "NOCAUTE" : "PATROL");
+    Color st_col = (sg->state == GUARD_DEAD) ? COL_CRIMSON
+                 : (sg->state == GUARD_KNOCKED_OUT ? COL_BLUE : COL_GREEN);
+    UiBadge((int)sx + 64, (int)win.y + 26, st_txt, st_col, COL_PANEL);
+
+    char hp_l[24];
+    snprintf(hp_l, sizeof(hp_l), "HP:%d/%d", sg->hp, sg->max_hp);
+    UiMicro(hp_l, (int)sx + 64, (int)win.y + 42, COL_TEXT_DIM);
+
+    UiMicro("IMPLANT:", (int)sx + 64, (int)win.y + 56, COL_TEXT_MUTED);
+    UiMicro(sp->short_tag, (int)sx + 64, (int)win.y + 67, sp->accent);
+
+    /* Wrap implant description at bottom of guard card */
+    char desc_s[26];
+    snprintf(desc_s, sizeof(desc_s), "%.22s", sp->name);
+    UiMicro(desc_s, (int)sx + 6, (int)win.y + 92, sp->accent);
+    char desc_d[26];
+    snprintf(desc_d, sizeof(desc_d), "DMG:%d RNG:%.1f", sp->base_dmg, sp->range);
+    UiMicro(desc_d, (int)sx + 6, (int)win.y + 104, COL_TEXT_DIM);
+
+    /* Prev / Next Guard buttons */
+    DrawRectangleRec((Rectangle){sx, win.y + 122, 70, 20}, COL_PANEL);
+    DrawRectangleLines((int)sx, (int)win.y + 122, 70, 20, COL_BORDER);
+    UiMicro("< GUARD", (int)sx + 13, (int)win.y + 128, COL_TEXT);
+
+    DrawRectangleRec((Rectangle){sx + 76, win.y + 122, 70, 20}, COL_PANEL);
+    DrawRectangleLines((int)sx + 76, (int)win.y + 122, 70, 20, COL_BORDER);
+    UiMicro("GUARD >", (int)sx + 90, (int)win.y + 128, COL_TEXT);
+
+    /* Action Buttons */
+    bool can_hijack = (sg->state != GUARD_DEAD && sg->state != GUARD_KNOCKED_OUT);
+    UiButton((Rectangle){sx, win.y + 150, 146, 30}, "INVADIR 1P", "HIJACK", can_hijack,
+             can_hijack ? COL_CRIMSON : COL_BORDER);
+    UiButton((Rectangle){sx, win.y + 186, 146, 24}, "FILTER", kFilterNames[c->filter], false, COL_CYAN);
+    UiButton((Rectangle){sx, win.y + 216, 146, 26}, "NOVA EMPRESA", "GEN", false, COL_AMBER);
+    UiButton((Rectangle){sx, win.y + 248, 146, 24}, "BREACH ICE", "HACK", false, COL_GREEN);
 }

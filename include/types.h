@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include "config.h"
+#include "engine/facility.h"
 
 typedef enum {
     SCREEN_TITLE = 0,
@@ -10,8 +11,16 @@ typedef enum {
     SCREEN_NETWORK,
     SCREEN_BACKGROUND,
     SCREEN_LOADOUT,
-    SCREEN_DESKTOP
+    SCREEN_DESKTOP,
+    SCREEN_FPS_HIJACK   /* First-person neural body-hijack inside procedural corporate building */
 } Screen;
+
+typedef enum {
+    OS_HACKOS = 0,      /* Parallel of Kali Linux */
+    OS_DOORS,           /* Parallel of Windows */
+    OS_FUJIN,           /* Parallel of macOS */
+    OS_COUNT
+} OsProfile;
 
 typedef enum {
     ORIGIN_CORP = 0,
@@ -29,6 +38,7 @@ typedef enum {
     APP_TERMINAL,
     APP_CAMERAS,
     APP_CITYMAP,
+    APP_SETTINGS,       /* PC Personalization: Wallpaper + OS (HackOS/Doors/Fujin) + Cloud Save */
     APP_SOCIAL
 } AppId;
 
@@ -41,51 +51,63 @@ typedef enum {
 } CamFilter;
 
 typedef enum {
+    CURSOR_POINTER = 0,
+    CURSOR_HAND,
+    CURSOR_TEXT,
+    CURSOR_RETICLE,
+    CURSOR_CROSSHAIR
+} CursorStyle;
+
+typedef enum {
     MISSION_AVAILABLE = 0,
     MISSION_ACTIVE,
     MISSION_COMPLETED
 } MissionState;
 
 typedef struct {
-    bool os_windows;     /* false = NightLinux 6.8, true = NightOS 11 */
-    bool crt_scanlines;
-    bool rain_fx;
-    bool sfx_enabled;
-    int  difficulty;     /* 0 = Runner, 1 = Ghost, 2 = Black-ICE */
+    OsProfile os_profile;
+    int       wallpaper_idx;  /* 0..MAX_WALLPAPERS-1 */
+    bool      crt_scanlines;
+    bool      rain_fx;
+    bool      sfx_enabled;
+    int       difficulty;     /* 0 = Runner, 1 = Ghost, 2 = Black-ICE */
 } Settings;
 
 typedef struct {
-    int  credits;        /* Eurodollars (€$) */
-    int  cred;           /* Street Cred / Reputation */
-    int  ram;            /* Cyberdeck RAM capacity */
+    int  credits;        /* Eurodollars (ED) */
+    int  cred;           /* Street Cred */
+    int  ram;            /* Cyberdeck RAM */
     int  ice_break;      /* ICE-breaker power */
-    int  stealth;        /* Trace resistance */
+    int  stealth;        /* Trace stealth */
     int  heat;           /* 0..100 trace heat */
-    int  faction_rep[4]; /* Corp, Academic, Underworld, Corp-Sec (-100..100) */
+    int  faction_rep[4];
     bool owned_items[MAX_SHOP_ITEMS];
     int  hacks_done;
     int  intel_tagged;
+    int  guards_killed;
+    int  guards_knocked_out;
+    int  limbs_severed;
 } PlayerStats;
 
 typedef struct {
-    bool active;
-    bool won;
-    bool failed;
-    int  target_node;
-    int  grid[MAX_BREACH_GRID][MAX_BREACH_GRID];
-    bool used[MAX_BREACH_GRID][MAX_BREACH_GRID];
-    int  seq[MAX_BREACH_SEQ];
-    int  seq_len;
-    int  buffer[MAX_BREACH_BUFFER];
-    int  buffer_len;
-    int  buffer_cap;
-    bool select_row;     /* true = pick along current row, false = pick along col */
-    int  active_index;   /* active row or col index */
-    int  cursor_r;
-    int  cursor_c;
+    bool  active;
+    bool  won;
+    bool  failed;
+    int   target_node;
+    int   grid[MAX_BREACH_GRID][MAX_BREACH_GRID];
+    bool  used[MAX_BREACH_GRID][MAX_BREACH_GRID];
+    int   seq[MAX_BREACH_SEQ];
+    int   seq_len;
+    int   buffer[MAX_BREACH_BUFFER];
+    int   buffer_len;
+    int   buffer_cap;
+    bool  select_row;
+    int   active_index;
+    int   cursor_r;
+    int   cursor_c;
     float trace_timer;
     float trace_max;
-    char result_msg[96];
+    char  result_msg[96];
 } BreachState;
 
 typedef struct {
@@ -94,18 +116,21 @@ typedef struct {
     char input[MAX_TERM_INPUT];
     int  input_len;
     int  selected_node;
-    int  quick_cmd_cursor;
 } TerminalState;
 
 typedef struct {
     int       active_cam;
+    int       selected_guard;
     CamFilter filter;
-    float     pan_x;
-    float     zoom;
     float     scan_progress;
-    bool      scanned[MAX_CAMERAS];
     float     static_burst;
 } CameraState;
+
+typedef struct {
+    int  active_tab;     /* 0=Home/Search, 1=NightWire, 2=Corp Intel, 3=Wallpapers, 4=Cloud */
+    int  scroll;
+    char url[64];
+} BrowserState;
 
 typedef struct {
     Screen        screen;
@@ -130,9 +155,20 @@ typedef struct {
     bool          node_breached[MAX_NODES];
     int           selected_node;
 
+    /* Real-time procedural corporate facility + object-oriented world */
+    Facility      facility;
+
     TerminalState term;
     BreachState   breach;
     CameraState   cam;
+    BrowserState  browser;
+
+    CursorStyle   cursor_style;
+
+    /* Google Cloud / Firebase Auth display state bridged from browser JS */
+    bool          cloud_signed_in;
+    char          cloud_user[48];
+    char          cloud_status[64];
 
     float         time_sec;
     float         screen_fade;

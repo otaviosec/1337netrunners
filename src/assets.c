@@ -1,4 +1,5 @@
 #include "assets.h"
+#include "data.h"
 #include <stddef.h>
 
 static Texture2D s_textures[ASSET_COUNT];
@@ -7,7 +8,6 @@ static bool      s_loaded = false;
 void AssetsLoad(void) {
     if (s_loaded) return;
 
-    /* Ensure default pixel font renders with crisp nearest-neighbor filtering */
     SetTextureFilter(GetFontDefault().texture, TEXTURE_FILTER_POINT);
 
     for (int i = 0; i < ASSET_COUNT; i++) {
@@ -51,12 +51,19 @@ Texture2D AssetsGetPortrait(Origin origin) {
     }
 }
 
-Texture2D AssetsGetCamera(int cam_index) {
-    switch (cam_index) {
-        case 0: return s_textures[ASSET_CAM_ALLEY];
-        case 1: return s_textures[ASSET_CAM_PLAZA];
-        case 2: return s_textures[ASSET_CAM_DOCKS];
-        case 3: return s_textures[ASSET_CAM_PRECINCT];
-        default: return s_textures[ASSET_CAM_ALLEY];
+Texture2D AssetsGetWallpaper(int idx) {
+    const WallpaperInfo *w = DataGetWallpaper(idx);
+    return AssetsGet(w->asset_id);
+}
+
+Texture2D AssetsGetGuardSprite(GuardImplant imp) {
+    switch (imp) {
+        case IMPLANT_MANTIS_BLADES:
+        case IMPLANT_SANDEVISTAN:     return s_textures[ASSET_GUARD_MANTIS];
+        case IMPLANT_CRIT_OPTICS:     return s_textures[ASSET_GUARD_OPTICS];
+        case IMPLANT_SHOCK_KNUCKLES:
+        case IMPLANT_SUBDERMAL_ARMOR: return s_textures[ASSET_GUARD_HEAVY];
+        case IMPLANT_EMP_PALM:        return s_textures[ASSET_GUARD_EMP];
+        default:                      return s_textures[ASSET_GUARD_MANTIS];
     }
 }

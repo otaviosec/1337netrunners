@@ -11,6 +11,10 @@ typedef enum {
     SFX_BREACH_OK,
     SFX_BREACH_FAIL,
     SFX_SCAN,
+    SFX_SLASH,
+    SFX_CRIT,
+    SFX_KNOCKOUT,
+    SFX_DISMEMBER,
     SFX_COUNT
 } SfxId;
 

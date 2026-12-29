@@ -1,0 +1,101 @@
+{
+  "entities": {
+    "RunnerProfile": {
+      "title": "Runner Profile",
+      "description": "Cloud-saved progress and PC OS preferences for a 1337 NETRUNNERS player.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player who owns this save document.",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name shown inside the runner OS.",
+          "maxLength": 100
+        },
+        "origin": {
+          "type": "number",
+          "description": "Selected character background index (0..3)."
+        },
+        "osProfile": {
+          "type": "number",
+          "description": "Selected fictional OS index (0=HackOS, 1=Doors, 2=Fujin)."
+        },
+        "wallpaperIdx": {
+          "type": "number",
+          "description": "Selected desktop wallpaper index (0..6)."
+        },
+        "credits": {
+          "type": "number",
+          "description": "Eurodollars balance."
+        },
+        "cred": {
+          "type": "number",
+          "description": "Street Cred score."
+        },
+        "ram": {
+          "type": "number",
+          "description": "Cyberdeck RAM stat."
+        },
+        "iceBreak": {
+          "type": "number",
+          "description": "ICE-breaker power stat."
+        },
+        "stealth": {
+          "type": "number",
+          "description": "Trace stealth stat."
+        },
+        "heat": {
+          "type": "number",
+          "description": "Corp-Sec trace heat percentage (0..100)."
+        },
+        "hacksDone": {
+          "type": "number",
+          "description": "Total breached city nodes."
+        },
+        "guardsKilled": {
+          "type": "number",
+          "description": "Total corporate guards eliminated in 1st-person hijack."
+        },
+        "guardsKnockedOut": {
+          "type": "number",
+          "description": "Total corporate guards knocked out non-lethally."
+        },
+        "limbsSevered": {
+          "type": "number",
+          "description": "Total cybernetic limbs dismembered in combat."
+        },
+        "updatedAt": {
+          "type": "timestamp",
+          "description": "Last cloud save timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "origin",
+        "osProfile",
+        "wallpaperIdx",
+        "credits",
+        "cred",
+        "ram",
+        "iceBreak",
+        "stealth",
+        "heat",
+        "hacksDone",
+        "guardsKilled",
+        "guardsKnockedOut",
+        "limbsSevered",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": {
+      "schema": "RunnerProfile",
+      "description": "Private per-user cloud save document keyed by Firebase Auth UID."
+    }
+  }
+}

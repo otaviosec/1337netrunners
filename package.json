@@ -1,0 +1,16 @@
+{
+  "name": "1337-netrunners-web",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild web/cloud.js --bundle --format=esm --minify --outfile=public/cloud.bundle.js",
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "firebase": "^11.6.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.2"
+  }
+}

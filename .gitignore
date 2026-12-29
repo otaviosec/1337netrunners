@@ -1,0 +1,7 @@
+node_modules/
+build/
+build-web/
+build-linux/
+dist-linux/
+site/
+*.o

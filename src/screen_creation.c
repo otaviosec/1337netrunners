@@ -9,8 +9,6 @@
 #include <math.h>
 #include <stdio.h>
 
-/* ========================= ORIGIN SELECTION ========================= */
-
 static Rectangle origin_card_rect(int i) {
     return (Rectangle){20.0f, 52.0f + (float)i * 68.0f, 340.0f, 60.0f};
 }
@@ -25,8 +23,9 @@ void ScreenBackgroundUpdate(GameState *g) {
 
     for (int i = 0; i < ORIGIN_COUNT; i++) {
         Rectangle r = origin_card_rect(i);
-        if (GfxMouseInRect(r) && (GetMouseDelta().x != 0 || GetMouseDelta().y != 0)) {
-            if (g->cursor != i) {
+        if (GfxMouseInRect(r)) {
+            g->cursor_style = CURSOR_HAND;
+            if ((GetMouseDelta().x != 0 || GetMouseDelta().y != 0) && g->cursor != i) {
                 g->cursor = i;
                 AudioPlay(SFX_MOVE, g->settings.sfx_enabled);
             }
@@ -41,6 +40,7 @@ void ScreenBackgroundUpdate(GameState *g) {
     }
 
     Rectangle next_btn = {384.0f, 294.0f, 236.0f, 26.0f};
+    if (GfxMouseInRect(next_btn)) g->cursor_style = CURSOR_HAND;
     if (GfxClickedRect(next_btn)) confirm = true;
 
     if (confirm) {
@@ -68,14 +68,12 @@ void ScreenBackgroundDraw(const GameState *g) {
 
     UiHeader("CHARACTER CREATION // STEP 1 OF 2 // ORIGIN", g);
 
-    /* Left list of 4 origins with mini portrait thumbnails */
     for (int i = 0; i < ORIGIN_COUNT; i++) {
         const OriginInfo *oi = DataGetOrigin((Origin)i);
         Rectangle r = origin_card_rect(i);
         bool sel = (g->cursor == i);
         UiPanel(r, sel ? COL_PANEL_HI : COL_PANEL, sel ? acc : COL_BORDER, sel ? acc : COL_BORDER_DIM);
 
-        /* Mini pixel portrait thumbnail */
         Texture2D p = AssetsGetPortrait((Origin)i);
         Rectangle thumb = {r.x + 8, r.y + 6, 36, 48};
         if (p.id != 0) {
@@ -89,7 +87,6 @@ void ScreenBackgroundDraw(const GameState *g) {
         UiMicro(oi->tagline, (int)r.x + 52, (int)r.y + 40, COL_TEXT_DIM);
     }
 
-    /* Right biometric dossier card with large crisp realistic pixel portrait */
     const OriginInfo *sel_oi = DataGetOrigin((Origin)g->cursor);
     Rectangle dossier = {376, 52, 248, 274};
     UiPanel(dossier, COL_PANEL_DARK, acc, COL_AMBER);
@@ -100,12 +97,10 @@ void ScreenBackgroundDraw(const GameState *g) {
         DrawTexturePro(port, (Rectangle){0, 0, (float)port.width, (float)port.height},
                        pbox, (Vector2){0, 0}, 0.0f, WHITE);
     }
-    /* Subtle animated biometric scan line across portrait */
     int scan_y = (int)pbox.y + (int)fmodf(g->time_sec * 34.0f, pbox.height);
     DrawRectangle((int)pbox.x, scan_y, (int)pbox.width, 1, (Color){72, 224, 248, 120});
     DrawRectangleLinesEx(pbox, 1.0f, acc);
 
-    /* Right of portrait: stats */
     UiMicro("BIOMETRIC DOSSIER", 492, 64, COL_AMBER);
     char ed[32];
     snprintf(ed, sizeof(ed), "FUNDS: %d ED", sel_oi->start_credits);
@@ -118,7 +113,6 @@ void ScreenBackgroundDraw(const GameState *g) {
     UiStatBar(492, 132, 122, 6, "ICE-BRK", sel_oi->base_ice,     22, COL_AMBER);
     UiStatBar(492, 156, 122, 6, "STEALTH", sel_oi->base_stealth, 22, COL_GREEN);
 
-    /* Bio text wrapped cleanly across up to 3 lines inside dossier box */
     DrawRectangle(388, 198, 224, 1, COL_BORDER_DIM);
     UiMicro("PROFILE SUMMARY:", 388, 204, COL_CYAN);
     const char *s = sel_oi->bio;
@@ -146,8 +140,6 @@ void ScreenBackgroundDraw(const GameState *g) {
     UiFooterHint("UP/DOWN OR CLICK: INSPECT ORIGIN   ENTER: CONTINUE", "ESC: MAIN MENU");
 }
 
-/* ========================= LOADOUT SELECTION ========================= */
-
 static Rectangle loadout_row_rect(int i) {
     return (Rectangle){20.0f, 56.0f + (float)i * 80.0f, 368.0f, 70.0f};
 }
@@ -166,11 +158,10 @@ void ScreenLoadoutUpdate(GameState *g) {
         Rectangle r = loadout_row_rect(i);
         Rectangle left_arrow  = {r.x + r.width - 66, r.y + 38, 26, 20};
         Rectangle right_arrow = {r.x + r.width - 34, r.y + 38, 26, 20};
-        if (GfxMouseInRect(r) && (GetMouseDelta().x != 0 || GetMouseDelta().y != 0)) {
-            if (g->cursor != i) {
-                g->cursor = i;
-                AudioPlay(SFX_MOVE, g->settings.sfx_enabled);
-            }
+        if (GfxMouseInRect(left_arrow) || GfxMouseInRect(right_arrow)) g->cursor_style = CURSOR_HAND;
+        if (GfxMouseInRect(r) && (GetMouseDelta().x != 0 || GetMouseDelta().y != 0) && g->cursor != i) {
+            g->cursor = i;
+            AudioPlay(SFX_MOVE, g->settings.sfx_enabled);
         }
         if (GfxClickedRect(left_arrow))  { g->cursor = i; delta = 2; }
         if (GfxClickedRect(right_arrow)) { g->cursor = i; delta = 1; }
@@ -184,13 +175,8 @@ void ScreenLoadoutUpdate(GameState *g) {
     }
 
     Rectangle launch_btn = {402.0f, 294.0f, 218.0f, 28.0f};
-    bool launch = GfxClickedRect(launch_btn) ||
-                  ((IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) && (g->cursor == 3 || true));
-
-    if (IsKeyPressed(KEY_ENTER) && g->cursor < 3) {
-        /* Smooth flow: pressing Enter on a gear row or Launch button jacks straight in */
-        launch = true;
-    }
+    if (GfxMouseInRect(launch_btn)) g->cursor_style = CURSOR_HAND;
+    bool launch = GfxClickedRect(launch_btn) || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE);
 
     if (launch) {
         AudioPlay(SFX_BREACH_OK, g->settings.sfx_enabled);
@@ -207,7 +193,7 @@ void ScreenLoadoutUpdate(GameState *g) {
 
 void ScreenLoadoutDraw(const GameState *g) {
     Color acc = UiThemeAccent(g);
-    GfxDrawBackdrop(AssetsGet(ASSET_BG_DESKTOP), 0.56f);
+    GfxDrawBackdrop(AssetsGetWallpaper(g->settings.wallpaper_idx), 0.56f);
     if (g->settings.rain_fx) GfxDrawRain(g->time_sec, 0.4f, (Rectangle){0, 0, VIRTUAL_W, VIRTUAL_H});
     GfxDrawVignette(0.75f);
 
@@ -233,13 +219,11 @@ void ScreenLoadoutDraw(const GameState *g) {
         UiText(gears[i]->name, (int)r.x + 58, (int)r.y + 22, 10, COL_TEXT);
         UiMicro(gears[i]->spec, (int)r.x + 58, (int)r.y + 42, COL_TEXT_DIM);
 
-        /* Choice index pips */
         for (int p = 0; p < 3; p++) {
             DrawRectangle((int)r.x + 58 + p * 12, (int)r.y + 56, 8, 3,
                           p == vars[i] ? acc : COL_BORDER_DIM);
         }
 
-        /* Clickable < > buttons */
         Rectangle lb = {r.x + r.width - 66, r.y + 38, 26, 20};
         Rectangle rb = {r.x + r.width - 34, r.y + 38, 26, 20};
         DrawRectangleRec(lb, GfxMouseInRect(lb) ? COL_PANEL_HI : COL_PANEL_DARK);
@@ -251,7 +235,6 @@ void ScreenLoadoutDraw(const GameState *g) {
         UiMicro(">", (int)rb.x + 10, (int)rb.y + 6, COL_TEXT);
     }
 
-    /* Right summary preview panel */
     UiPanel((Rectangle){402, 56, 218, 230}, COL_PANEL_DARK, acc, COL_AMBER);
     Texture2D port = AssetsGetPortrait(g->origin);
     Rectangle pbox = {414, 66, 60, 80};
@@ -263,7 +246,9 @@ void ScreenLoadoutDraw(const GameState *g) {
 
     UiMicro("RUNNER BUILD", 482, 68, COL_AMBER);
     UiMicro(oi->name, 482, 82, COL_TEXT);
-    UiMicro(g->settings.os_windows ? "OS: NIGHTOS 11" : "OS: NIGHTLINUX", 482, 96, COL_CYAN);
+    char osb[32];
+    snprintf(osb, sizeof(osb), "OS: %s", UiOsName(g->settings.os_profile));
+    UiMicro(osb, 482, 96, acc);
 
     int total_ed  = oi->start_credits + pc->bonus_credits + cy->bonus_credits + im->bonus_credits;
     int total_ram = oi->base_ram      + pc->bonus_ram     + cy->bonus_ram     + im->bonus_ram;
@@ -281,7 +266,7 @@ void ScreenLoadoutDraw(const GameState *g) {
     UiStatBar(414, 186, 194, 7, "ICE-BREAKER PWR", total_ice, 28, COL_AMBER);
     UiStatBar(414, 214, 194, 7, "TRACE STEALTH",   total_stl, 28, COL_GREEN);
 
-    UiMicro("ALL APPS & BREACH ENGINE READY", 414, 250, COL_TEXT_DIM);
+    UiMicro("ALL APPS & HIJACK ENGINE READY", 414, 250, COL_TEXT_DIM);
     UiMicro("PRESS ENTER TO BOOT WORKSTATION", 414, 263, COL_TEXT_MUTED);
 
     UiButton((Rectangle){402, 294, 218, 28}, "BOOT WORKSTATION", "JACK IN", g->cursor == 3, COL_GREEN);

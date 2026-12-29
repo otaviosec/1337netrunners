@@ -1,5 +1,6 @@
 #include "gfx.h"
 #include "config.h"
+#include "ui.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -7,7 +8,7 @@ typedef struct {
     float x, y;
     float vx, vy;
     float len;
-    int   layer; /* 0 = far, 1 = mid, 2 = near */
+    int   layer;
 } RainDrop;
 
 typedef struct {
@@ -90,12 +91,6 @@ static void update_dst_rect(void) {
     float sy = (float)sh / (float)VIRTUAL_H;
     float scale = (sx < sy) ? sx : sy;
 
-    /* Snap to clean integer scale when window closely matches or exceeds 2x */
-    if (scale >= 1.98f) {
-        float fl = floorf(scale);
-        if (scale - fl < 0.06f) scale = fl;
-    }
-
     float dw = floorf((float)VIRTUAL_W * scale);
     float dh = floorf((float)VIRTUAL_H * scale);
     s_dst_rect = (Rectangle){
@@ -112,13 +107,83 @@ void GfxBeginVirtual(void) {
     ClearBackground(COL_BG_DEEP);
 }
 
-void GfxEndVirtual(const GameState *g) {
-    if (g && g->settings.crt_scanlines) {
-        GfxDrawScanlines(0.16f);
+void GfxDrawCustomCursor(Vector2 pos, CursorStyle style, Color accent, float t) {
+    int x = (int)pos.x;
+    int y = (int)pos.y;
+    if (x < -16 || y < -16 || x > VIRTUAL_W + 16 || y > VIRTUAL_H + 16) return;
+
+    if (style == CURSOR_CROSSHAIR) {
+        /* FPS combat reticle handled in center HUD; show subtle mini tracking dot at pointer */
+        DrawPixel(x, y, accent);
+        DrawPixel(x - 2, y, (Color){accent.r, accent.g, accent.b, 120});
+        DrawPixel(x + 2, y, (Color){accent.r, accent.g, accent.b, 120});
+        return;
     }
-    if (g && g->screen_fade > 0.01f) {
-        unsigned char a = (unsigned char)(g->screen_fade * 255.0f);
-        DrawRectangle(0, 0, VIRTUAL_W, VIRTUAL_H, (Color){4, 7, 14, a});
+
+    if (style == CURSOR_RETICLE) {
+        int r = 6 + (int)(sinf(t * 6.0f));
+        DrawRectangleLines(x - r, y - r, r * 2 + 1, r * 2 + 1, COL_AMBER);
+        DrawPixel(x, y, COL_CYAN);
+        DrawLine(x - r - 3, y, x - r + 1, y, COL_CYAN);
+        DrawLine(x + r - 1, y, x + r + 3, y, COL_CYAN);
+        DrawLine(x, y - r - 3, x, y - r + 1, COL_CYAN);
+        DrawLine(x, y + r - 1, x, y + r + 3, COL_CYAN);
+        return;
+    }
+
+    if (style == CURSOR_TEXT) {
+        DrawLine(x, y - 5, x, y + 5, accent);
+        DrawLine(x - 2, y - 5, x + 2, y - 5, accent);
+        DrawLine(x - 2, y + 5, x + 2, y + 5, accent);
+        return;
+    }
+
+    /* Crisp hand-crafted pixel-art cyberpunk arrow cursor (11x14) */
+    static const char *kArrow[13] = {
+        "##.........",
+        "#@#........",
+        "#@@#.......",
+        "#@@@#......",
+        "#@@@@#.....",
+        "#@@@@@#....",
+        "#@@@@@@#...",
+        "#@@@@@@@#..",
+        "#@@@@####..",
+        "#@@#@#.....",
+        "#@#.#@#....",
+        "##..#@#....",
+        ".....##...."
+    };
+    Color fill = (style == CURSOR_HAND) ? COL_AMBER : COL_TEXT;
+    Color edge = (Color){4, 8, 16, 255};
+    for (int row = 0; row < 13; row++) {
+        for (int col = 0; col < 11; col++) {
+            char ch = kArrow[row][col];
+            if (ch == '#') {
+                DrawPixel(x + col + 1, y + row + 1, (Color){0, 0, 0, 120});
+                DrawPixel(x + col, y + row, edge);
+            } else if (ch == '@') {
+                DrawPixel(x + col, y + row, fill);
+            }
+        }
+    }
+    /* Glowing cyber tip pixel */
+    DrawPixel(x + 1, y + 1, accent);
+    DrawPixel(x + 2, y + 2, accent);
+}
+
+void GfxEndVirtual(const GameState *g) {
+    if (g) {
+        if (g->settings.crt_scanlines) {
+            GfxDrawScanlines(0.14f);
+        }
+        /* Draw our own custom pixel-art mouse cursor on top of everything! */
+        GfxDrawCustomCursor(GfxMousePos(), g->cursor_style, UiThemeAccent(g), g->time_sec);
+
+        if (g->screen_fade > 0.01f) {
+            unsigned char a = (unsigned char)(g->screen_fade * 255.0f);
+            DrawRectangle(0, 0, VIRTUAL_W, VIRTUAL_H, (Color){4, 7, 14, a});
+        }
     }
     EndTextureMode();
 
@@ -168,7 +233,6 @@ void GfxDrawSkylineTraffic(float t) {
         Color head = s_cars[i].cyan ? COL_CYAN : COL_AMBER;
         Color tail = s_cars[i].cyan ? (Color){40, 140, 210, 140} : (Color){220, 68, 52, 160};
         head.a = (unsigned char)(200.0f * pulse);
-        /* Tiny distant aerial spinner pixel + contrail */
         DrawRectangle(x, y, 2, 1, head);
         DrawRectangle(x - s_cars[i].dir * 2, y, 3, 1, tail);
         DrawRectangle(x - s_cars[i].dir * 5, y, 2, 1, (Color){tail.r, tail.g, tail.b, 55});
@@ -191,7 +255,6 @@ void GfxDrawRain(float t, float intensity, Rectangle clip) {
         Color c = (d->layer == 2) ? (Color){160, 224, 248, alpha} : (Color){120, 178, 210, alpha};
         DrawLine(x0, y0, x1, y1, c);
 
-        /* Occasional pixel splash ripple near bottom ledges */
         if (d->layer == 2 && y1 > (int)(clip.y + clip.height) - 48 && ((i + (int)(t * 14.0f)) % 9 == 0)) {
             DrawPixel(x1 - 1, y1, (Color){170, 232, 255, 95});
             DrawPixel(x1 + 1, y1, (Color){170, 232, 255, 95});
@@ -238,7 +301,7 @@ void GfxDrawNoiseBar(int y, int h, float t, Color c) {
     }
 }
 
-/* Crisp hand-crafted 18x18 pixel-art desktop application icons */
+/* Crisp hand-crafted pixel-art desktop application icons */
 void GfxDrawAppIcon(AppId app, int x, int y, bool selected, float t) {
     Color frame = selected ? COL_CYAN : COL_BORDER;
     Color bg    = selected ? (Color){16, 40, 64, 240} : (Color){9, 17, 30, 225};
@@ -252,7 +315,6 @@ void GfxDrawAppIcon(AppId app, int x, int y, bool selected, float t) {
 
     switch (app) {
         case APP_MESSAGES:
-            /* Encrypted envelope icon */
             DrawRectangle(ix + 1, iy + 3, 14, 10, (Color){20, 48, 72, 255});
             DrawRectangleLines(ix + 1, iy + 3, 14, 10, COL_CYAN);
             DrawLine(ix + 2, iy + 4, ix + 8, iy + 9, COL_CYAN);
@@ -261,7 +323,6 @@ void GfxDrawAppIcon(AppId app, int x, int y, bool selected, float t) {
             break;
 
         case APP_BROWSER:
-            /* Globe / Net mesh icon */
             DrawCircleLines(ix + 8, iy + 8, 6.0f, COL_BLUE);
             DrawLine(ix + 2, iy + 8, ix + 14, iy + 8, COL_CYAN);
             DrawLine(ix + 8, iy + 2, ix + 8, iy + 14, COL_CYAN);
@@ -270,20 +331,16 @@ void GfxDrawAppIcon(AppId app, int x, int y, bool selected, float t) {
             break;
 
         case APP_DARKNET:
-            /* Pixel skull / onion relay icon */
             DrawRectangle(ix + 4, iy + 2, 8, 7, COL_VIOLET);
             DrawRectangle(ix + 3, iy + 4, 10, 5, COL_VIOLET);
             DrawRectangle(ix + 5, iy + 9, 6, 3, COL_VIOLET);
             DrawRectangle(ix + 5, iy + 5, 2, 2, COL_BG_DEEP);
             DrawRectangle(ix + 9, iy + 5, 2, 2, COL_BG_DEEP);
-            DrawPixel(ix + 6, iy + 10, COL_BG_DEEP);
-            DrawPixel(ix + 9, iy + 10, COL_BG_DEEP);
             DrawPixel(ix + 5, iy + 5, pulse > 0.5f ? COL_CRIMSON : COL_AMBER);
             DrawPixel(ix + 10, iy + 5, pulse > 0.5f ? COL_CRIMSON : COL_AMBER);
             break;
 
         case APP_TERMINAL:
-            /* Shell >_ prompt icon */
             DrawRectangle(ix + 1, iy + 2, 14, 12, (Color){5, 16, 14, 255});
             DrawRectangleLines(ix + 1, iy + 2, 14, 12, COL_GREEN);
             DrawLine(ix + 4, iy + 5, ix + 7, iy + 8, COL_GREEN);
@@ -292,7 +349,6 @@ void GfxDrawAppIcon(AppId app, int x, int y, bool selected, float t) {
             break;
 
         case APP_CAMERAS:
-            /* CCTV lens + red REC dot */
             DrawRectangle(ix + 2, iy + 5, 10, 7, (Color){44, 64, 82, 255});
             DrawRectangleLines(ix + 2, iy + 5, 10, 7, COL_TEXT);
             DrawRectangle(ix + 12, iy + 6, 3, 5, COL_CYAN);
@@ -301,7 +357,6 @@ void GfxDrawAppIcon(AppId app, int x, int y, bool selected, float t) {
             break;
 
         case APP_CITYMAP:
-            /* Grid + pulsing city node pins */
             DrawRectangle(ix + 1, iy + 2, 14, 12, (Color){8, 22, 36, 255});
             DrawLine(ix + 1, iy + 6, ix + 15, iy + 6, COL_BORDER);
             DrawLine(ix + 1, iy + 10, ix + 15, iy + 10, COL_BORDER);
@@ -312,8 +367,17 @@ void GfxDrawAppIcon(AppId app, int x, int y, bool selected, float t) {
             DrawLine(ix + 5, iy + 5, ix + 11, iy + 10, COL_TEAL);
             break;
 
+        case APP_SETTINGS:
+            /* Gear / Wallpaper Personalization icon */
+            DrawCircleLines(ix + 8, iy + 8, 5.0f, COL_AMBER);
+            DrawRectangle(ix + 7, iy + 1, 2, 3, COL_AMBER);
+            DrawRectangle(ix + 7, iy + 12, 2, 3, COL_AMBER);
+            DrawRectangle(ix + 1, iy + 7, 3, 2, COL_AMBER);
+            DrawRectangle(ix + 12, iy + 7, 3, 2, COL_AMBER);
+            DrawRectangle(ix + 6, iy + 6, 4, 4, COL_CYAN);
+            break;
+
         case APP_SOCIAL:
-            /* Signal / runner trace waves */
             DrawRectangle(ix + 3, iy + 11, 2, 3, COL_CYAN);
             DrawRectangle(ix + 7, iy + 8, 2, 6, COL_CYAN);
             DrawRectangle(ix + 11, iy + 4, 2, 10, COL_AMBER);
@@ -325,7 +389,6 @@ void GfxDrawAppIcon(AppId app, int x, int y, bool selected, float t) {
     }
 }
 
-/* Crisp pixel-art technical schematic icon for loadout gear */
 void GfxDrawGearIcon(int category, int variant, int x, int y, Color accent) {
     DrawRectangle(x, y, 36, 36, (Color){7, 13, 24, 245});
     DrawRectangleLines(x, y, 36, 36, COL_BORDER);
@@ -333,7 +396,6 @@ void GfxDrawGearIcon(int category, int variant, int x, int y, Color accent) {
     Color mid = COL_TEAL;
 
     if (category == 0) {
-        /* Personal Computer / Cyberdeck */
         DrawRectangle(x + 6, y + 6, 24, 15, (Color){14, 28, 44, 255});
         DrawRectangleLines(x + 6, y + 6, 24, 15, hi);
         DrawRectangle(x + 9, y + 9, 10 + variant * 3, 2, mid);
@@ -342,16 +404,12 @@ void GfxDrawGearIcon(int category, int variant, int x, int y, Color accent) {
         DrawRectangleLines(x + 4, y + 23, 28, 6, COL_BORDER);
         for (int k = 0; k < 6; k++) DrawPixel(x + 7 + k * 4, y + 26, hi);
     } else if (category == 1) {
-        /* Cyberspace Sim / Grid */
-        for (int i = 0; i < 4; i++) {
-            DrawLine(x + 5, y + 20 + i * 3, x + 31, y + 20 + i * 3, COL_BORDER);
-        }
+        for (int i = 0; i < 4; i++) DrawLine(x + 5, y + 20 + i * 3, x + 31, y + 20 + i * 3, COL_BORDER);
         DrawLine(x + 18, y + 7, x + 8, y + 29, mid);
         DrawLine(x + 18, y + 7, x + 28, y + 29, mid);
         DrawRectangleLines(x + 13 - variant, y + 9, 10 + variant * 2, 10, hi);
         DrawRectangle(x + 16, y + 12, 4, 4, COL_AMBER);
     } else {
-        /* Neural Implant */
         DrawCircleLines(x + 18, y + 18, 10.0f, COL_BORDER);
         DrawCircleLines(x + 18, y + 18, 6.0f + (float)variant, hi);
         DrawRectangle(x + 16, y + 16, 4, 4, COL_AMBER);

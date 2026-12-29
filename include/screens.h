@@ -17,9 +17,13 @@ void ScreenBackgroundDraw(const GameState *g);
 void ScreenLoadoutUpdate(GameState *g);
 void ScreenLoadoutDraw(const GameState *g);
 
-/* Desktop OS Shell */
+/* Desktop OS Shell (HackOS / Doors / Fujin) */
 void ScreenDesktopUpdate(GameState *g, float dt);
 void ScreenDesktopDraw(const GameState *g);
+
+/* First-Person Neural Guard Hijack Mode */
+void ScreenFPSUpdate(GameState *g, float dt);
+void ScreenFPSDraw(const GameState *g);
 
 /* Playable Apps inside Desktop */
 void AppTerminalInit(GameState *g);
@@ -42,6 +46,9 @@ void AppDarknetDraw(const GameState *g, Rectangle win);
 
 void AppBrowserUpdate(GameState *g, Rectangle win);
 void AppBrowserDraw(const GameState *g, Rectangle win);
+
+void AppSettingsUpdate(GameState *g, Rectangle win);
+void AppSettingsDraw(const GameState *g, Rectangle win);
 
 void AppSocialUpdate(GameState *g, Rectangle win);
 void AppSocialDraw(const GameState *g, Rectangle win);

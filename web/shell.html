@@ -3,13 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-  <title>1337 NETRUNNERS // Cyberpunk Netrunner RPG</title>
+  <title>1337 NETRUNNERS // HackOS · Doors · Fujin</title>
   <style>
     :root {
-      --bg: #04070e;
-      --panel: #091220;
+      --bg: #020409;
+      --panel: rgba(8, 15, 26, 0.88);
       --cyan: #48e0f8;
       --amber: #f5b244;
+      --green: #48e08e;
       --border: #244868;
       --text: #deecf8;
       --muted: #7e98b2;
@@ -18,47 +19,97 @@
     html, body {
       margin: 0;
       padding: 0;
-      width: 100%;
-      height: 100%;
-      background: radial-gradient(circle at 50% 25%, #0c1729 0%, var(--bg) 72%);
+      width: 100vw;
+      height: 100vh;
+      background: var(--bg);
       color: var(--text);
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       overflow: hidden;
     }
-    body {
+    .stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 10px;
-      padding: 12px;
-    }
-    .stage {
-      position: relative;
-      width: min(100vw - 24px, calc((100vh - 68px) * 16 / 9), 1280px);
-      aspect-ratio: 16 / 9;
       background: #020409;
-      border: 1px solid var(--border);
-      box-shadow: 0 0 0 1px rgba(72, 224, 248, 0.14), 0 18px 50px rgba(0, 0, 0, 0.72);
     }
+    /* Fullscreen-filling crisp 16:9 pixel canvas with custom in-game mouse cursor */
     canvas#canvas {
       display: block;
-      width: 100%;
-      height: 100%;
+      width: min(100vw, calc(100vh * 16 / 9));
+      height: min(100vh, calc(100vw * 9 / 16));
       outline: none;
+      cursor: none;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
     }
+    /* Subtle auto-fading floating top-right utility pill (Google Sign-In + Fullscreen) */
+    .hud-pill {
+      position: fixed;
+      top: 8px;
+      right: 10px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      letter-spacing: 0.05em;
+      opacity: 0.35;
+      transition: opacity 0.2s ease;
+    }
+    .hud-pill:hover, .hud-pill:focus-within {
+      opacity: 1;
+    }
+    .hud-label {
+      color: var(--muted);
+      max-width: 210px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .btn {
+      background: #0b1626;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 3px 8px;
+      font: inherit;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .btn:hover {
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+    .btn-google {
+      border-color: #2f7d57;
+      color: var(--green);
+    }
+    .btn-google:hover {
+      border-color: var(--green);
+      color: #ffffff;
+    }
+    #popupFallbackLink {
+      display: none;
+      color: var(--amber);
+      text-decoration: underline;
+      margin-left: 4px;
+    }
     .boot-overlay {
-      position: absolute;
+      position: fixed;
       inset: 0;
-      background: rgba(4, 7, 14, 0.96);
+      background: rgba(3, 6, 12, 0.98);
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       gap: 12px;
-      z-index: 5;
+      z-index: 30;
       transition: opacity 0.25s ease;
     }
     .boot-overlay.hidden {
@@ -67,7 +118,7 @@
     }
     .boot-title {
       letter-spacing: 0.22em;
-      font-size: 18px;
+      font-size: 20px;
       color: var(--cyan);
       font-weight: 700;
     }
@@ -76,7 +127,7 @@
       color: var(--muted);
     }
     .boot-bar {
-      width: 240px;
+      width: 260px;
       height: 6px;
       border: 1px solid var(--border);
       background: #060b14;
@@ -87,44 +138,27 @@
       background: linear-gradient(90deg, var(--cyan), var(--amber));
       transition: width 0.2s ease;
     }
-    .toolbar {
-      width: min(100vw - 24px, calc((100vh - 68px) * 16 / 9), 1280px);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 11px;
-      color: var(--muted);
-      letter-spacing: 0.06em;
-    }
-    .toolbar strong { color: var(--cyan); }
-    .btn {
-      background: var(--panel);
-      color: var(--text);
-      border: 1px solid var(--border);
-      padding: 4px 10px;
-      font: inherit;
-      font-size: 11px;
-      cursor: pointer;
-    }
-    .btn:hover {
-      border-color: var(--cyan);
-      color: var(--cyan);
-    }
   </style>
 </head>
 <body>
   <div class="stage" id="stage">
     <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
-    <div class="boot-overlay" id="boot">
-      <div class="boot-title">1337 // NETRUNNERS</div>
-      <div class="boot-bar"><div class="boot-bar-fill" id="bootFill"></div></div>
-      <div class="boot-status" id="bootStatus">INITIALIZING WEBASSEMBLY NEURAL LINK...</div>
-    </div>
   </div>
-  <div class="toolbar">
-    <div><strong>1337 NETRUNNERS</strong> // MOUSE OR ARROWS + ENTER // ESC BACK</div>
+
+  <div class="hud-pill" aria-label="Game controls">
+    <span class="hud-label" id="cloudLabel">LOCAL MODE</span>
+    <a id="popupFallbackLink" target="_blank" rel="noopener noreferrer">Open in Browser to Sign In</a>
+    <button class="btn btn-google" id="googleAuthBtn" type="button">[ GOOGLE LOGIN ]</button>
     <button class="btn" id="fsBtn" type="button">[ FULLSCREEN ]</button>
   </div>
+
+  <div class="boot-overlay" id="boot">
+    <div class="boot-title">1337 // NETRUNNERS</div>
+    <div class="boot-bar"><div class="boot-bar-fill" id="bootFill"></div></div>
+    <div class="boot-status" id="bootStatus">BOOTING OBJECT ENGINE &amp; PIXEL ART...</div>
+  </div>
+
+  <script type="module" src="./cloud.bundle.js"></script>
   <script>
     (function () {
       var canvas = document.getElementById('canvas');
@@ -139,9 +173,16 @@
 
       document.getElementById('fsBtn').addEventListener('click', function () {
         if (!document.fullscreenElement) {
-          (stage.requestFullscreen || canvas.requestFullscreen).call(stage);
+          (document.documentElement.requestFullscreen || stage.requestFullscreen).call(document.documentElement);
         } else {
           document.exitFullscreen();
+        }
+        canvas.focus();
+      });
+
+      document.getElementById('googleAuthBtn').addEventListener('click', function () {
+        if (window.NetrunnersCloud && window.NetrunnersCloud.signInOrOut) {
+          window.NetrunnersCloud.signInOrOut();
         }
         canvas.focus();
       });
@@ -149,6 +190,10 @@
       window.addEventListener('keydown', function (e) {
         if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].indexOf(e.code) !== -1) {
           e.preventDefault();
+        }
+        if (e.code === 'F11') {
+          e.preventDefault();
+          document.getElementById('fsBtn').click();
         }
       }, { passive: false });
 
@@ -176,6 +221,9 @@
           bootFill.style.width = '100%';
           boot.classList.add('hidden');
           canvas.focus();
+          if (window.NetrunnersCloud && window.NetrunnersCloud.onWasmReady) {
+            window.NetrunnersCloud.onWasmReady();
+          }
         }
       };
     })();

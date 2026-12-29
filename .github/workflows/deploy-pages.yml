@@ -53,6 +53,7 @@ jobs:
           cp build-web/netrunners.js site/
           cp build-web/netrunners.wasm site/
           if [ -f build-web/netrunners.data ]; then cp build-web/netrunners.data site/; fi
+          if [ -f public/cloud.bundle.js ]; then cp public/cloud.bundle.js site/; fi
           touch site/.nojekyll
 
       - name: Build native Linux executable

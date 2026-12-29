@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "qualified-augury-b3x0l",
+    "production": "qualified-augury-b3x0l"
+  }
+}

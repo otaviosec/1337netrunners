@@ -17,6 +17,9 @@ Vector2 GfxMousePos(void);
 bool    GfxMouseInRect(Rectangle r);
 bool    GfxClickedRect(Rectangle r);
 
+/* Custom pixel-art mouse cursor */
+void    GfxDrawCustomCursor(Vector2 pos, CursorStyle style, Color accent, float t);
+
 /* Atmospheric realistic pixel-art live overlays */
 void    GfxDrawBackdrop(Texture2D tex, float dim_alpha);
 void    GfxDrawSkylineTraffic(float t);
@@ -26,7 +29,7 @@ void    GfxDrawVignette(float alpha);
 void    GfxDrawScanlines(float alpha);
 void    GfxDrawNoiseBar(int y, int h, float t, Color c);
 
-/* Crisp pixel-art icon library (16x16 & 24x24 procedural pixel icons) */
+/* Crisp pixel-art icon library */
 void    GfxDrawAppIcon(AppId app, int x, int y, bool selected, float t);
 void    GfxDrawGearIcon(int category, int variant, int x, int y, Color accent);
 

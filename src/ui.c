@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Crisp 3x5 / 5x7 micro bitmap pixel font for ultra-sharp HUD labels (ASCII 32..95) */
+/* Crisp 5x7 micro bitmap pixel font (ASCII 32..95) */
 static const unsigned char kFont5x7[64][7] = {
     [' ' - 32] = {0x00,0x00,0x00,0x00,0x00,0x00,0x00},
     ['!' - 32] = {0x04,0x04,0x04,0x04,0x04,0x00,0x04},
@@ -102,7 +102,6 @@ int UiMicroWidth(const char *text) {
 
 void UiText(const char *text, int x, int y, int size, Color col) {
     if (!text) return;
-    /* Snap size cleanly to integer pixel multiples of 10 (raylib default font is 10px) */
     int snapped = (size >= 18) ? 20 : 10;
     Font f = GetFontDefault();
     float spacing = (snapped >= 20) ? 2.0f : 1.0f;
@@ -122,27 +121,51 @@ void UiTextCentered(const char *text, int cx, int y, int size, Color col) {
     UiText(text, cx - w / 2, y, size, col);
 }
 
+const char *UiOsName(OsProfile os) {
+    switch (os) {
+        case OS_HACKOS: return "HACKOS 2089";
+        case OS_DOORS:  return "DOORS 11";
+        case OS_FUJIN:  return "FUJIN OS X";
+        default:        return "HACKOS 2089";
+    }
+}
+
+const char *UiOsTagline(OsProfile os) {
+    switch (os) {
+        case OS_HACKOS: return "KALI-LIKE PENTEST KERNEL";
+        case OS_DOORS:  return "WINDOWS-LIKE DESKTOP SHELL";
+        case OS_FUJIN:  return "MAC-LIKE AQUA WORKSPACE";
+        default:        return "KALI-LIKE PENTEST KERNEL";
+    }
+}
+
 Color UiThemeAccent(const GameState *g) {
-    return (g && g->settings.os_windows) ? COL_BLUE : COL_CYAN;
+    if (!g) return COL_CYAN;
+    switch (g->settings.os_profile) {
+        case OS_HACKOS: return COL_CYAN;
+        case OS_DOORS:  return COL_BLUE;
+        case OS_FUJIN:  return COL_VIOLET;
+        default:        return COL_CYAN;
+    }
 }
 
 Color UiThemeSecondary(const GameState *g) {
-    return (g && g->settings.os_windows) ? COL_AMBER : COL_GREEN;
+    if (!g) return COL_GREEN;
+    switch (g->settings.os_profile) {
+        case OS_HACKOS: return COL_GREEN;
+        case OS_DOORS:  return COL_AMBER;
+        case OS_FUJIN:  return COL_SILVER;
+        default:        return COL_GREEN;
+    }
 }
 
 void UiPanel(Rectangle r, Color bg, Color border, Color accent) {
     int x = (int)r.x, y = (int)r.y, w = (int)r.width, h = (int)r.height;
-    /* Drop shadow */
     DrawRectangle(x + 2, y + 2, w, h, (Color){0, 0, 0, 110});
-    /* Fill */
     DrawRectangle(x, y, w, h, bg);
-    /* Subtle top inner specular highlight */
     DrawRectangle(x + 1, y + 1, w - 2, 1, (Color){180, 224, 255, 22});
-    /* Crisp 1px pixel border */
     DrawRectangleLines(x, y, w, h, border);
-    /* Left cyber accent bar */
     DrawRectangle(x, y, 2, h, accent);
-    /* Corner notch pixels */
     DrawPixel(x + w - 2, y + 1, accent);
     DrawPixel(x + w - 3, y + 1, accent);
     DrawPixel(x + w - 2, y + 2, accent);
@@ -154,22 +177,20 @@ void UiHeader(const char *subtitle, const GameState *g) {
     DrawRectangle(0, 34, VIRTUAL_W, 1, COL_BORDER);
     DrawRectangle(0, 35, VIRTUAL_W, 1, (Color){0, 0, 0, 130});
 
-    /* Brand glyph + title */
     DrawRectangle(12, 8, 3, 18, acc);
     DrawRectangle(17, 8, 2, 10, COL_AMBER);
     UiText("1337 // NETRUNNERS", 24, 7, 10, COL_TEXT);
     UiMicro(subtitle, 24, 20, COL_TEXT_DIM);
 
-    /* Right telemetry strip */
     char info[64];
     if (g && g->has_session) {
-        snprintf(info, sizeof(info), "ED:%d  CRED:%d  HEAT:%d%%",
-                 g->stats.credits, g->stats.cred, g->stats.heat);
+        snprintf(info, sizeof(info), "%s  |  ED:%d  CRED:%d  HEAT:%d%%",
+                 UiOsName(g->settings.os_profile), g->stats.credits, g->stats.cred, g->stats.heat);
         int iw = UiMicroWidth(info);
         Color hc = (g->stats.heat >= 70) ? COL_CRIMSON : (g->stats.heat >= 35 ? COL_AMBER : acc);
         UiMicro(info, VIRTUAL_W - iw - 14, 13, hc);
     } else {
-        const char *os = (g && g->settings.os_windows) ? "NIGHTOS 11" : "NIGHTLINUX 6.8";
+        const char *os = g ? UiOsName(g->settings.os_profile) : "HACKOS 2089";
         int iw = UiMicroWidth(os);
         UiMicro(os, VIRTUAL_W - iw - 14, 13, acc);
     }
@@ -227,7 +248,6 @@ void UiStatBar(int x, int y, int w, int h, const char *label, int val, int max_v
     int fill = (w - 2) * val / max_val;
     if (fill > 0) {
         DrawRectangle(x + 1, by + 1, fill, h - 2, col);
-        /* Segmented pixel ticks */
         for (int tx = x + 6; tx < x + 1 + fill; tx += 6) {
             DrawRectangle(tx, by + 1, 1, h - 2, (Color){4, 9, 16, 120});
         }
@@ -240,9 +260,9 @@ void UiToast(const GameState *g) {
     int w = tw + 22;
     if (w > VIRTUAL_W - 24) w = VIRTUAL_W - 24;
     int x = (VIRTUAL_W - w) / 2;
-    int y = 40;
+    int y = 38;
     UiPanel((Rectangle){(float)x, (float)y, (float)w, 16.0f},
-            (Color){10, 22, 36, 242}, COL_AMBER, COL_AMBER);
+            (Color){10, 22, 36, 244}, COL_AMBER, COL_AMBER);
     UiMicro(g->toast, x + 10, y + 5, COL_TEXT);
 }
 

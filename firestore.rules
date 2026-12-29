@@ -1,0 +1,93 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection profiles (ID: Firebase Auth UID) ->
+//   uid: string (required, immutable, == userId, size <= 128)
+//   displayName: string (required, size 1..100)
+//   origin: int (required, 0..3)
+//   osProfile: int (required, 0..2)
+//   wallpaperIdx: int (required, 0..6)
+//   credits: int (required, 0..10000000)
+//   cred: int (required, 0..1000000)
+//   ram: int (required, 1..256)
+//   iceBreak: int (required, 1..256)
+//   stealth: int (required, 1..256)
+//   heat: int (required, 0..100)
+//   hacksDone: int (required, 0..100000)
+//   guardsKilled: int (required, 0..100000)
+//   guardsKnockedOut: int (required, 0..100000)
+//   limbsSevered: int (required, 0..100000)
+//   updatedAt: timestamp (required)
+//
+// Access Matrix:
+// Collection /profiles/{userId} ->
+//   get: owner only (request.auth.uid == userId)
+//   list: denied (private single-document save per user)
+//   create: owner only (request.auth.uid == userId && data.uid == userId && isValidRunnerProfile(data))
+//   update: owner only (request.auth.uid == userId && isValidRunnerProfile(data) && uid immutable)
+//   delete: owner only (request.auth.uid == userId)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isIntInRange(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isValidRunnerProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'origin', 'osProfile', 'wallpaperIdx',
+          'credits', 'cred', 'ram', 'iceBreak', 'stealth', 'heat',
+          'hacksDone', 'guardsKilled', 'guardsKnockedOut', 'limbsSevered', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'origin', 'osProfile', 'wallpaperIdx',
+          'credits', 'cred', 'ram', 'iceBreak', 'stealth', 'heat',
+          'hacksDone', 'guardsKilled', 'guardsKnockedOut', 'limbsSevered', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 100
+        && isIntInRange(data.origin, 0, 3)
+        && isIntInRange(data.osProfile, 0, 2)
+        && isIntInRange(data.wallpaperIdx, 0, 6)
+        && isIntInRange(data.credits, 0, 10000000)
+        && isIntInRange(data.cred, 0, 1000000)
+        && isIntInRange(data.ram, 1, 256)
+        && isIntInRange(data.iceBreak, 1, 256)
+        && isIntInRange(data.stealth, 1, 256)
+        && isIntInRange(data.heat, 0, 100)
+        && isIntInRange(data.hacksDone, 0, 100000)
+        && isIntInRange(data.guardsKilled, 0, 100000)
+        && isIntInRange(data.guardsKnockedOut, 0, 100000)
+        && isIntInRange(data.limbsSevered, 0, 100000)
+        && data.updatedAt is timestamp;
+    }
+
+    match /profiles/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && isValidRunnerProfile(request.resource.data);
+      allow update: if isOwner(userId)
+        && areImmutableFieldsUnchanged(['uid'])
+        && isValidRunnerProfile(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

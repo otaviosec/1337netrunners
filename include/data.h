@@ -33,15 +33,10 @@ typedef struct {
 } AppInfo;
 
 typedef struct {
-    const char *id;
-    const char *district;
-    const char *location;
-    const char *target_label;
-    const char *intel_note;
-    int         linked_node;
-    int         target_x; /* normalized 0..384 inside camera feed */
-    int         target_y; /* normalized 0..216 inside camera feed */
-} CameraInfo;
+    const char *name;
+    const char *desc;
+    AssetId     asset_id;
+} WallpaperInfo;
 
 typedef struct {
     const char *code;
@@ -49,13 +44,13 @@ typedef struct {
     const char *district;
     const char *owner;
     const char *ip;
-    int         security;  /* 1..5 */
+    int         security;
     int         reward;
     int         cred_gain;
     int         heat_gain;
-    int         map_x;     /* 0..640 on city map */
-    int         map_y;     /* 0..360 on city map */
-    int         links[2];  /* neighbor node indices or -1 */
+    int         map_x;
+    int         map_y;
+    int         links[2];
 } NodeInfo;
 
 typedef struct {
@@ -65,7 +60,7 @@ typedef struct {
     const char *brief;
     const char *objective;
     int         target_node;
-    int         target_cam; /* -1 if no camera recon required */
+    int         target_corp;
     int         reward;
     int         cred_reward;
     int         faction_idx;
@@ -89,15 +84,15 @@ typedef struct {
     const char *tag;
 } NewsItem;
 
-const OriginInfo   *DataGetOrigin(Origin o);
-const GearInfo     *DataGetPC(Origin o, int idx);
-const GearInfo     *DataGetCyber(Origin o, int idx);
-const GearInfo     *DataGetImplant(Origin o, int idx);
-const AppInfo      *DataGetApp(int idx);
-const CameraInfo   *DataGetCamera(int idx);
-const NodeInfo     *DataGetNode(int idx);
-const MissionInfo  *DataGetMission(int idx);
-const ShopItemInfo *DataGetShopItem(int idx);
-const NewsItem     *DataGetNews(int idx);
+const OriginInfo    *DataGetOrigin(Origin o);
+const GearInfo      *DataGetPC(Origin o, int idx);
+const GearInfo      *DataGetCyber(Origin o, int idx);
+const GearInfo      *DataGetImplant(Origin o, int idx);
+const AppInfo       *DataGetApp(int idx);
+const WallpaperInfo *DataGetWallpaper(int idx);
+const NodeInfo      *DataGetNode(int idx);
+const MissionInfo   *DataGetMission(int idx);
+const ShopItemInfo  *DataGetShopItem(int idx);
+const NewsItem      *DataGetNews(int idx);
 
 #endif /* DATA_H */

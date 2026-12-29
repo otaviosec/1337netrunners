@@ -5,7 +5,7 @@
 #include "raylib.h"
 #include "types.h"
 
-/* Crisp bitmap pixel typography (5x7 micro font + shadowed 10px/20px raylib pixel font) */
+/* Crisp bitmap pixel typography */
 void UiText(const char *text, int x, int y, int size, Color col);
 void UiTextCentered(const char *text, int cx, int y, int size, Color col);
 int  UiTextWidth(const char *text, int size);
@@ -21,8 +21,10 @@ void UiStatBar(int x, int y, int w, int h, const char *label, int val, int max_v
 void UiToast(const GameState *g);
 void UiFooterHint(const char *left_hint, const char *right_hint);
 
-/* OS theme helpers */
-Color UiThemeAccent(const GameState *g);
-Color UiThemeSecondary(const GameState *g);
+/* OS Profile helpers: HackOS (Kali) / Doors (Windows) / Fujin (macOS) */
+const char *UiOsName(OsProfile os);
+const char *UiOsTagline(OsProfile os);
+Color       UiThemeAccent(const GameState *g);
+Color       UiThemeSecondary(const GameState *g);
 
 #endif /* UI_H */

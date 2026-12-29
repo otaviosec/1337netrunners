@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Pack PNG assets from assets/art/ into C byte arrays (include/assets_data.h and src/assets_data.c).
-Keeps both Desktop and WebAssembly builds completely self-contained with zero external file path issues.
+Keeps Desktop, WebAssembly, and Cloud Run builds completely self-contained.
 """
 
 from pathlib import Path
@@ -23,6 +23,10 @@ ASSET_SPECS = [
     ("ASSET_PORTRAIT_ACADEMIC", "portrait_academic.png"),
     ("ASSET_PORTRAIT_CRIMINAL", "portrait_criminal.png"),
     ("ASSET_PORTRAIT_POLICE", "portrait_police.png"),
+    ("ASSET_GUARD_MANTIS", "guard_mantis.png"),
+    ("ASSET_GUARD_OPTICS", "guard_optics.png"),
+    ("ASSET_GUARD_HEAVY", "guard_heavy.png"),
+    ("ASSET_GUARD_EMP", "guard_emp.png"),
 ]
 
 
@@ -38,7 +42,6 @@ def main() -> None:
         sym = enum_name.lower()
         entries.append((enum_name, sym, filename, raw))
 
-    # Write header
     h_lines = [
         "#ifndef ASSETS_DATA_H",
         "#define ASSETS_DATA_H",
@@ -66,7 +69,6 @@ def main() -> None:
     ])
     OUT_H.write_text("\n".join(h_lines), encoding="utf-8")
 
-    # Write source
     c_lines = [
         '#include "assets_data.h"',
         "",

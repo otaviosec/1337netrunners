@@ -3,7 +3,7 @@ project(1337_Netrunners C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
-set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_C_EXTENSIONS ON)
 
 find_package(raylib REQUIRED)
 
@@ -16,9 +16,14 @@ set(NETRUNNERS_SOURCES
     src/gfx.c
     src/ui.c
     src/data.c
+    src/engine/object.c
+    src/engine/debris.c
+    src/engine/guard.c
+    src/engine/facility.c
     src/screen_menu.c
     src/screen_creation.c
     src/screen_desktop.c
+    src/screen_fps.c
     src/app_terminal.c
     src/app_cameras.c
     src/app_hub.c
@@ -47,6 +52,7 @@ if(EMSCRIPTEN)
         "-sINITIAL_MEMORY=67108864"
         "-sMIN_WEBGL_VERSION=2"
         "-sMAX_WEBGL_VERSION=2"
+        "-sEXPORTED_RUNTIME_METHODS=ccall,UTF8ToString"
         "--shell-file=${CMAKE_SOURCE_DIR}/web/shell.html"
     )
 endif()
