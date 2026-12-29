@@ -1,55 +1,78 @@
 name: Build and deploy 1337 Netrunners
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
   pages: write
   id-token: write
+
 concurrency:
   group: pages
   cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/configure-pages@v5
         with:
           enablement: true
+
       - uses: mymindstorm/setup-emsdk@v14
         with:
           version: 3.1.64
           actions-cache-folder: emsdk-cache
-      - name: Build raylib for WebAssembly
+
+      - name: Build raylib 5.0 for WebAssembly
         run: |
           git clone --depth 1 --branch 5.0 https://github.com/raysan5/raylib.git /tmp/raylib
-          emcmake cmake -S /tmp/raylib -B /tmp/raylib-build -DPLATFORM=Web -DBUILD_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=/tmp/raylib-install
+          emcmake cmake -S /tmp/raylib -B /tmp/raylib-build \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DPLATFORM=Web \
+            -DBUILD_EXAMPLES=OFF \
+            -DCMAKE_INSTALL_PREFIX=/tmp/raylib-install
           cmake --build /tmp/raylib-build --parallel
           cmake --install /tmp/raylib-build
-      - name: Build game
+
+      - name: Build WebAssembly game
         run: |
-          emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/tmp/raylib-install
+          emcmake cmake -S . -B build-web \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH=/tmp/raylib-install
           cmake --build build-web --parallel
           mkdir -p site
           cp build-web/netrunners.html site/index.html
           cp build-web/netrunners.js site/
           cp build-web/netrunners.wasm site/
           if [ -f build-web/netrunners.data ]; then cp build-web/netrunners.data site/; fi
+          touch site/.nojekyll
 
       - name: Build native Linux executable
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake git libasound2-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libglu1-mesa-dev libxcursor-dev libxinerama-dev
           git clone --depth 1 --branch 5.0 https://github.com/raysan5/raylib.git /tmp/raylib-native
-          cmake -S /tmp/raylib-native -B /tmp/raylib-native-build -DPLATFORM=Desktop -DBUILD_EXAMPLES=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_INSTALL_PREFIX=/tmp/raylib-native-install
+          cmake -S /tmp/raylib-native -B /tmp/raylib-native-build \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DPLATFORM=Desktop \
+            -DBUILD_EXAMPLES=OFF \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DCMAKE_INSTALL_PREFIX=/tmp/raylib-native-install
           cmake --build /tmp/raylib-native-build --parallel
           cmake --install /tmp/raylib-native-build
-          cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/tmp/raylib-native-install
+          cmake -S . -B build-linux \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH=/tmp/raylib-native-install
           cmake --build build-linux --parallel
           mkdir -p dist-linux
           cp build-linux/netrunners dist-linux/netrunners-linux-x86_64
+
       - uses: actions/upload-artifact@v4
         with:
           name: 1337-netrunners-linux-x86_64
@@ -59,6 +82,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
   deploy:
     environment:
       name: github-pages

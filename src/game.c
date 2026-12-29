@@ -1,38 +1,179 @@
 #include "game.h"
+#include "assets.h"
+#include "audio.h"
+#include "data.h"
+#include "gfx.h"
+#include "screens.h"
 #include "ui.h"
 #include <stdio.h>
 #include <string.h>
-#define CYN (Color){65,220,255,255}
-#define BLU (Color){35,125,255,255}
-#define WHT (Color){225,238,250,255}
-#define MUT (Color){105,130,155,255}
-static const char *origins[]={"CORPORATE HEIR","ACADEMIC","CRIMINAL","PRIVATE-CORP POLICE"};
-static const char *desc[]={"Money, access and inherited enemies.","Research credentials and university contacts.","Underworld debts, street contacts and improvised gear.","Tactical training and private security access."};
-static const char *pcs[4][3]={{"AURELIA X9","VAULTBOOK","HOME NODE"},{"LAB STATION","FIELD LAPTOP","CAMPUS TERMINAL"},{"SCRAPBOX","GHOSTBOOK","BURNER RIG"},{"MILITEC ISSUE","TACTICAL PAD","FORENSIC RIG"}};
-static const char *cybers[4][3]={{"LUX SIM","EXEC GRID","GILDED ROOM"},{"THESIS LAB","ARCHIVE SEA","OPEN SANDBOX"},{"BACK ALLEY","GHOST MARKET","DEEP TUNNEL"},{"MILITEC GRID","BLUE WATCH","EVIDENCE VAULT"}};
-static const char *implants[4][3]={{"OPTIC HUD","MEMORY ASSIST","NEURAL LINK"},{"FOCUS LENS","COGNITIVE BUFFER","NEURAL LINK"},{"REFLEX PATCH","GHOST ID","OPTIC HUD"},{"TACTICAL EYE","BIOMETRIC KEY","REFLEX PATCH"}};
-static const char *apps[]={"MESSAGES  // contracts, missions, contacts","BROWSER   // public net and search","DARKNET   // hidden services and markets","TERMINAL  // fictional OS shell","CAMERAS   // CCTV, drones, police feeds","CITY MAP  // districts and network nodes","SOCIAL    // rumors, reputation, traces"};
-static void header(const char *s){DrawText("1337  / /  N E T R U N N E R S",42,25,23,CYN);DrawText(s,44,59,12,MUT);DrawLine(42,86,GetScreenWidth()-42,86,BLU);}
-static void button(const char *s,int y,bool on){Rectangle r={GetScreenWidth()/2.0f-210,(float)y,420,48};Panel(r,on?CYN:(Color){35,65,95,255});DrawText(s,(int)r.x+22,y+14,18,on?WHT:MUT);if(on)DrawText(">",(int)r.x+390,y+14,18,CYN);}
-static void move(Game *g,int n){if(IsKeyPressed(KEY_DOWN)||IsKeyPressed(KEY_S))g->cursor=(g->cursor+1)%n;if(IsKeyPressed(KEY_UP)||IsKeyPressed(KEY_W))g->cursor=(g->cursor+n-1)%n;}
-void GameInit(Game *g){memset(g,0,sizeof(*g));g->screen=TITLE;strcpy(g->status,"SYSTEM READY // WAITING FOR RUNNER");}
-void GameUpdate(Game *g){
- if(g->screen==TITLE){move(g,4);if(IsKeyPressed(KEY_ENTER)){if(g->cursor==0)g->screen=DESKTOP;if(g->cursor==1){g->screen=BACKGROUND;g->cursor=0;}if(g->cursor==2){g->screen=OPTIONS;g->cursor=0;}if(g->cursor==3)strcpy(g->status,"CLOSE THE WINDOW TO EXIT");}}
- else if(g->screen==OPTIONS){move(g,3);if((IsKeyPressed(KEY_LEFT)||IsKeyPressed(KEY_RIGHT))&&g->cursor==0)g->windows=!g->windows;if(IsKeyPressed(KEY_ENTER)&&g->cursor==2){g->screen=NETWORK;g->cursor=0;}else if(IsKeyPressed(KEY_ESCAPE)||IsKeyPressed(KEY_ENTER)){g->screen=TITLE;g->cursor=0;}}
- else if(g->screen==NETWORK){move(g,3);if(IsKeyPressed(KEY_ENTER)){if(g->cursor==0)strcpy(g->status,"MATCHMAKING NEEDS SIGNALING SERVER + WEBRTC");if(g->cursor==1)strcpy(g->status,"CITY: NIGHT CITY // DEMO LOBBY");if(g->cursor==2){g->screen=OPTIONS;g->cursor=2;}}if(IsKeyPressed(KEY_ESCAPE)){g->screen=OPTIONS;g->cursor=2;}}
- else if(g->screen==BACKGROUND){move(g,4);if(IsKeyPressed(KEY_ENTER)){g->origin=(Origin)g->cursor;g->screen=LOADOUT;g->cursor=0;}if(IsKeyPressed(KEY_ESCAPE)){g->screen=TITLE;g->cursor=0;}}
- else if(g->screen==LOADOUT){move(g,3);int d=IsKeyPressed(KEY_RIGHT)?1:IsKeyPressed(KEY_LEFT)?2:0;if(d){if(g->cursor==0)g->pc=(g->pc+d)%3;if(g->cursor==1)g->cyber=(g->cyber+d)%3;if(g->cursor==2)g->implant=(g->implant+d)%3;}if(IsKeyPressed(KEY_ENTER)){g->screen=DESKTOP;g->cursor=0;}if(IsKeyPressed(KEY_ESCAPE)){g->screen=BACKGROUND;g->cursor=g->origin;}}
- else if(g->screen==DESKTOP){move(g,7);if(IsKeyPressed(KEY_ENTER)){if(g->cursor==4)g->screen=CAMERA;else snprintf(g->status,sizeof(g->status),"APP OPENED // %s // PROTOTYPE",apps[g->cursor]);}if(IsKeyPressed(KEY_ESCAPE)){g->screen=TITLE;g->cursor=0;}}
- else if(g->screen==CAMERA&&(IsKeyPressed(KEY_ESCAPE)||IsKeyPressed(KEY_TAB)))g->screen=DESKTOP;
+
+void GameNotify(GameState *g, const char *msg) {
+    if (!g || !msg) return;
+    snprintf(g->toast, sizeof(g->toast), "%s", msg);
+    g->toast_timer = 3.2f;
+    snprintf(g->status, sizeof(g->status), "%s", msg);
 }
-void GameDraw(Game *g){
- int w=GetScreenWidth(),h=GetScreenHeight();
- if(g->screen==TITLE){header("BOOT SEQUENCE // CITY NETWORK");DrawText("THE CITY IS A MACHINE.",w/2-270,150,34,WHT);DrawText("YOU ARE THE GHOST IN ITS WIRES.",w/2-270,197,22,CYN);DrawText("A CYBERPUNK NETRUNNER RPG",w/2-270,237,14,MUT);const char *m[]={"CONTINUE","NEW GAME","OPTIONS","QUIT GAME"};for(int i=0;i<4;i++)button(m[i],310+i*58,g->cursor==i);}
- else if(g->screen==OPTIONS){header("SYSTEM SETTINGS");DrawText("OPTIONS // LOCAL PROFILE",100,135,22,WHT);const char *m[]={"FICTIONAL OS PROFILE","DISPLAY MODE","CONNECT OTHER CITIES"};for(int i=0;i<3;i++)button(m[i],205+i*75,g->cursor==i);DrawText(g->windows?"NIGHTOS / WINDOWS-LIKE":"NIGHTLINUX / LINUX-LIKE",w/2+225,220,13,CYN);}
- else if(g->screen==NETWORK){header("GLOBAL NET // CITY MATCHMAKING");DrawText("FIND OTHER RUNNERS AND CONNECT TO THEIR CITY.",100,140,20,WHT);const char *m[]={"FIND RUNNERS","CITY: NIGHT CITY","BACK"};for(int i=0;i<3;i++)button(m[i],220+i*70,g->cursor==i);DrawText(g->status,100,h-55,13,CYN);DrawText("P2P IS NOT ACTIVE UNTIL SIGNALING + WEBRTC ARE IMPLEMENTED",100,h-85,12,MUT);}
- else if(g->screen==BACKGROUND){header("CHARACTER CREATION // BACKGROUND");for(int i=0;i<4;i++){int y=155+i*112;Panel((Rectangle){100,(float)y,w-200,88},g->cursor==i?CYN:(Color){35,65,95,255});DrawText(origins[i],120,y+12,19,g->cursor==i?CYN:WHT);DrawText(desc[i],120,y+45,14,MUT);}}
- else if(g->screen==LOADOUT){header("STARTING LOADOUT // CHOOSE YOUR GEAR");const char *labels[]={"PERSONAL COMPUTER","CYBERSPACE","IMPLANT"};const char **sets[]={pcs[g->origin],cybers[g->origin],implants[g->origin]};int vals[]={g->pc,g->cyber,g->implant};for(int i=0;i<3;i++){int y=165+i*135;Panel((Rectangle){100,(float)y,w-200,105},g->cursor==i?CYN:(Color){35,65,95,255});DrawText(labels[i],120,y+12,13,MUT);DrawText(sets[i][vals[i]],120,y+39,22,WHT);DrawText("< LEFT / RIGHT >",w-280,y+43,13,CYN);}}
- else if(g->screen==DESKTOP){header("PERSONAL COMPUTER // SESSION ACTIVE");DrawText(g->windows?"NIGHTOS 11 // USER RUNNER":"NIGHTLINUX 6.8 // USER RUNNER",70,110,16,CYN);Panel((Rectangle){65,145,w-130,h-220},BLU);DrawText("INSTALLED APPLICATIONS",90,165,14,WHT);for(int i=0;i<7;i++){int y=205+i*43;DrawRectangle(88,y-5,w-176,34,g->cursor==i?(Color){15,38,66,255}:(Color){7,13,24,255});DrawText(apps[i],105,y,16,g->cursor==i?CYN:WHT);}DrawText(g->status,70,h-55,12,MUT);DrawText("ENTER OPEN // ESC MAIN MENU",70,h-33,12,MUT);}
- else {header("LIVE FEED // SURVEILLANCE NETWORK");Panel((Rectangle){60,120,w-120,h-190},BLU);DrawText("CAM-07 // DISTRICT 04 // SIGNAL ENCRYPTED",90,145,15,CYN);DrawText("[ CAMERA FEED PLACEHOLDER ]",w/2-170,h/2,22,MUT);DrawText("CCTV / DRONES / POLICE CAMERAS / NETWORK NODES",90,h-110,14,WHT);}
- Scanlines();
+
+void GameSetScreen(GameState *g, Screen next) {
+    g->prev_screen = g->screen;
+    g->screen = next;
+    g->screen_fade = 0.55f;
+}
+
+void GameStartNewSession(GameState *g) {
+    const OriginInfo *oi = DataGetOrigin(g->origin);
+    const GearInfo   *pc = DataGetPC(g->origin, g->pc_choice);
+    const GearInfo   *cy = DataGetCyber(g->origin, g->cyber_choice);
+    const GearInfo   *im = DataGetImplant(g->origin, g->implant_choice);
+
+    memset(&g->stats, 0, sizeof(g->stats));
+    g->stats.credits   = oi->start_credits + pc->bonus_credits + cy->bonus_credits + im->bonus_credits;
+    g->stats.cred      = oi->start_cred;
+    g->stats.ram       = oi->base_ram + pc->bonus_ram + cy->bonus_ram + im->bonus_ram;
+    g->stats.ice_break = oi->base_ice + pc->bonus_ice + cy->bonus_ice + im->bonus_ice;
+    g->stats.stealth   = oi->base_stealth + pc->bonus_stealth + cy->bonus_stealth + im->bonus_stealth;
+    g->stats.heat      = 5;
+
+    for (int i = 0; i < 4; i++) g->stats.faction_rep[i] = 0;
+    g->stats.faction_rep[g->origin] = 35;
+
+    for (int i = 0; i < MAX_MISSIONS; i++) g->mission_states[i] = MISSION_AVAILABLE;
+    g->mission_states[0] = MISSION_ACTIVE; /* First contract pre-accepted for smooth onboarding */
+
+    for (int i = 0; i < MAX_NODES; i++) g->node_breached[i] = false;
+    for (int i = 0; i < MAX_CAMERAS; i++) g->cam.scanned[i] = false;
+    g->cam.active_cam = 0;
+    g->cam.filter = CAM_FILTER_STD;
+    g->cam.zoom = 1.0f;
+    g->cam.pan_x = 0.0f;
+    g->cam.scan_progress = 0.0f;
+
+    g->open_app = APP_NONE;
+    g->desktop_cursor = 0;
+    g->app_cursor = 0;
+    g->sub_cursor = 0;
+    g->selected_node = 0;
+    g->has_session = true;
+
+    AppTerminalInit(g);
+    GameNotify(g, "NEURAL LINK ESTABLISHED // CONTRACT #01 ACTIVE IN MESSAGES");
+}
+
+void GameCompleteNodeBreach(GameState *g, int node_idx) {
+    if (node_idx < 0 || node_idx >= MAX_NODES) return;
+    const NodeInfo *node = DataGetNode(node_idx);
+
+    int reward = g->node_breached[node_idx] ? (node->reward / 4) : node->reward;
+    int cred   = g->node_breached[node_idx] ? 3 : node->cred_gain;
+    int heat   = node->heat_gain - (g->stats.stealth / 5);
+    if (heat < 4) heat = 4;
+
+    g->node_breached[node_idx] = true;
+    g->stats.credits += reward;
+    g->stats.cred    += cred;
+    g->stats.heat    += heat;
+    if (g->stats.heat > 100) g->stats.heat = 100;
+    g->stats.hacks_done++;
+
+    char msg[128];
+    snprintf(msg, sizeof(msg), "BREACHED %s // +%d ED  +%d CRED", node->code, reward, cred);
+
+    /* Check if any mission targeted this node */
+    for (int i = 0; i < MAX_MISSIONS; i++) {
+        const MissionInfo *m = DataGetMission(i);
+        if (m->target_node == node_idx && g->mission_states[i] != MISSION_COMPLETED) {
+            g->mission_states[i] = MISSION_COMPLETED;
+            int bonus = m->reward;
+            if (m->target_cam >= 0 && g->cam.scanned[m->target_cam]) bonus += 200;
+            g->stats.credits += bonus;
+            g->stats.cred    += m->cred_reward;
+            if (m->faction_idx >= 0 && m->faction_idx < 4) {
+                g->stats.faction_rep[m->faction_idx] += 20;
+                if (g->stats.faction_rep[m->faction_idx] > 100) g->stats.faction_rep[m->faction_idx] = 100;
+            }
+            snprintf(msg, sizeof(msg), "CONTRACT COMPLETE: %s // +%d ED!", m->title, bonus + reward);
+            /* Auto-activate next available mission if any */
+            if (i + 1 < MAX_MISSIONS && g->mission_states[i + 1] == MISSION_AVAILABLE) {
+                g->mission_states[i + 1] = MISSION_ACTIVE;
+            }
+            break;
+        }
+    }
+
+    GameNotify(g, msg);
+    AppTerminalLog(g, msg);
+}
+
+void GameInit(GameState *g) {
+    memset(g, 0, sizeof(*g));
+    AssetsLoad();
+    GfxInit();
+
+    g->screen = SCREEN_TITLE;
+    g->origin = ORIGIN_CRIMINAL;
+    g->settings.os_windows    = false;
+    g->settings.crt_scanlines = true;
+    g->settings.rain_fx       = true;
+    g->settings.sfx_enabled   = true;
+    g->settings.difficulty    = 0;
+    snprintf(g->city_name, sizeof(g->city_name), "NIGHT CITY");
+    snprintf(g->status, sizeof(g->status), "SYSTEM READY // WAITING FOR RUNNER");
+
+    /* Prepare default quick-start session so CONTINUE works right away */
+    GameStartNewSession(g);
+    g->has_session = true;
+    g->toast_timer = 0.0f;
+}
+
+void GameUpdate(GameState *g, float dt) {
+    if (dt > 0.1f) dt = 0.1f;
+    g->time_sec += dt;
+
+    if (g->screen_fade > 0.0f) {
+        g->screen_fade -= dt * 2.8f;
+        if (g->screen_fade < 0.0f) g->screen_fade = 0.0f;
+    }
+    if (g->toast_timer > 0.0f) {
+        g->toast_timer -= dt;
+        if (g->toast_timer < 0.0f) g->toast_timer = 0.0f;
+    }
+
+    /* Unlock WebAudio cleanly on first user gesture */
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || GetKeyPressed() != 0) {
+        if (g->settings.sfx_enabled) AudioInitLazy();
+    }
+
+    GfxUpdate(dt, g);
+
+    switch (g->screen) {
+        case SCREEN_TITLE:      ScreenTitleUpdate(g);         break;
+        case SCREEN_OPTIONS:    ScreenOptionsUpdate(g);       break;
+        case SCREEN_NETWORK:    ScreenNetworkUpdate(g);       break;
+        case SCREEN_BACKGROUND: ScreenBackgroundUpdate(g);    break;
+        case SCREEN_LOADOUT:    ScreenLoadoutUpdate(g);       break;
+        case SCREEN_DESKTOP:    ScreenDesktopUpdate(g, dt);   break;
+    }
+}
+
+void GameDraw(const GameState *g) {
+    GfxBeginVirtual();
+
+    switch (g->screen) {
+        case SCREEN_TITLE:      ScreenTitleDraw(g);      break;
+        case SCREEN_OPTIONS:    ScreenOptionsDraw(g);    break;
+        case SCREEN_NETWORK:    ScreenNetworkDraw(g);    break;
+        case SCREEN_BACKGROUND: ScreenBackgroundDraw(g); break;
+        case SCREEN_LOADOUT:    ScreenLoadoutDraw(g);    break;
+        case SCREEN_DESKTOP:    ScreenDesktopDraw(g);    break;
+    }
+
+    UiToast(g);
+    GfxEndVirtual(g);
+}
+
+void GameShutdown(void) {
+    AudioShutdown();
+    GfxShutdown();
+    AssetsUnload();
 }

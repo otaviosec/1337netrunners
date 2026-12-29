@@ -1,8 +1,15 @@
 #ifndef GAME_H
 #define GAME_H
-#include "raylib.h"
-typedef enum { TITLE, OPTIONS, BACKGROUND, LOADOUT, DESKTOP, CAMERA, NETWORK } Screen;
-typedef enum { CORP, ACADEMIC, CRIMINAL, CORP_POLICE, BG_COUNT } Origin;
-typedef struct { Screen screen; Origin origin; int cursor, pc, cyber, implant; bool windows; char status[128]; } Game;
-void GameInit(Game *g); void GameUpdate(Game *g); void GameDraw(Game *g);
-#endif
+
+#include "types.h"
+
+void GameInit(GameState *g);
+void GameStartNewSession(GameState *g);
+void GameSetScreen(GameState *g, Screen next);
+void GameNotify(GameState *g, const char *msg);
+void GameCompleteNodeBreach(GameState *g, int node_idx);
+void GameUpdate(GameState *g, float dt);
+void GameDraw(const GameState *g);
+void GameShutdown(void);
+
+#endif /* GAME_H */

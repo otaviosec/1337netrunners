@@ -1,1 +1,185 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>1337 NETRUNNERS</title><style>html,body{margin:0;background:#04070e;color:#e1eefa;font-family:monospace}body{min-height:100vh;display:grid;place-items:center}canvas{width:min(100vw,1280px);height:auto;outline:1px solid #237dff;image-rendering:pixelated}</style></head><body><canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas><script>var Module={canvas:document.getElementById('canvas'),print:console.log,printErr:console.error};</script>{{{ SCRIPT }}}</body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+  <title>1337 NETRUNNERS // Cyberpunk Netrunner RPG</title>
+  <style>
+    :root {
+      --bg: #04070e;
+      --panel: #091220;
+      --cyan: #48e0f8;
+      --amber: #f5b244;
+      --border: #244868;
+      --text: #deecf8;
+      --muted: #7e98b2;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at 50% 25%, #0c1729 0%, var(--bg) 72%);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      overflow: hidden;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 12px;
+    }
+    .stage {
+      position: relative;
+      width: min(100vw - 24px, calc((100vh - 68px) * 16 / 9), 1280px);
+      aspect-ratio: 16 / 9;
+      background: #020409;
+      border: 1px solid var(--border);
+      box-shadow: 0 0 0 1px rgba(72, 224, 248, 0.14), 0 18px 50px rgba(0, 0, 0, 0.72);
+    }
+    canvas#canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    .boot-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(4, 7, 14, 0.96);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      z-index: 5;
+      transition: opacity 0.25s ease;
+    }
+    .boot-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .boot-title {
+      letter-spacing: 0.22em;
+      font-size: 18px;
+      color: var(--cyan);
+      font-weight: 700;
+    }
+    .boot-status {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .boot-bar {
+      width: 240px;
+      height: 6px;
+      border: 1px solid var(--border);
+      background: #060b14;
+    }
+    .boot-bar-fill {
+      width: 20%;
+      height: 100%;
+      background: linear-gradient(90deg, var(--cyan), var(--amber));
+      transition: width 0.2s ease;
+    }
+    .toolbar {
+      width: min(100vw - 24px, calc((100vh - 68px) * 16 / 9), 1280px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+    }
+    .toolbar strong { color: var(--cyan); }
+    .btn {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      font: inherit;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .btn:hover {
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+  </style>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+    <div class="boot-overlay" id="boot">
+      <div class="boot-title">1337 // NETRUNNERS</div>
+      <div class="boot-bar"><div class="boot-bar-fill" id="bootFill"></div></div>
+      <div class="boot-status" id="bootStatus">INITIALIZING WEBASSEMBLY NEURAL LINK...</div>
+    </div>
+  </div>
+  <div class="toolbar">
+    <div><strong>1337 NETRUNNERS</strong> // MOUSE OR ARROWS + ENTER // ESC BACK</div>
+    <button class="btn" id="fsBtn" type="button">[ FULLSCREEN ]</button>
+  </div>
+  <script>
+    (function () {
+      var canvas = document.getElementById('canvas');
+      var boot = document.getElementById('boot');
+      var bootFill = document.getElementById('bootFill');
+      var bootStatus = document.getElementById('bootStatus');
+      var stage = document.getElementById('stage');
+
+      canvas.addEventListener('pointerdown', function () {
+        canvas.focus();
+      });
+
+      document.getElementById('fsBtn').addEventListener('click', function () {
+        if (!document.fullscreenElement) {
+          (stage.requestFullscreen || canvas.requestFullscreen).call(stage);
+        } else {
+          document.exitFullscreen();
+        }
+        canvas.focus();
+      });
+
+      window.addEventListener('keydown', function (e) {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].indexOf(e.code) !== -1) {
+          e.preventDefault();
+        }
+      }, { passive: false });
+
+      window.Module = {
+        canvas: canvas,
+        print: function (txt) { console.log(txt); },
+        printErr: function (txt) { console.error(txt); },
+        setStatus: function (text) {
+          if (!text) {
+            bootFill.style.width = '100%';
+            setTimeout(function () {
+              boot.classList.add('hidden');
+              canvas.focus();
+            }, 120);
+            return;
+          }
+          bootStatus.textContent = text.toUpperCase();
+          var m = text.match(/\((\d+(\.\d+)?)\/(\d+)\)/);
+          if (m) {
+            var pct = Math.min(100, Math.round((parseFloat(m[1]) / parseFloat(m[3])) * 100));
+            bootFill.style.width = pct + '%';
+          }
+        },
+        onRuntimeInitialized: function () {
+          bootFill.style.width = '100%';
+          boot.classList.add('hidden');
+          canvas.focus();
+        }
+      };
+    })();
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>
