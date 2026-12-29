@@ -44,7 +44,9 @@ jobs:
         run: |
           emcmake cmake -S . -B build-web \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH=/tmp/raylib-install
+            -DCMAKE_PREFIX_PATH=/tmp/raylib-install \
+            -DCMAKE_FIND_ROOT_PATH=/tmp/raylib-install \
+            -Draylib_DIR=/tmp/raylib-install/lib/cmake/raylib
           cmake --build build-web --parallel
           mkdir -p site
           cp build-web/netrunners.html site/index.html
