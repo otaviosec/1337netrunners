@@ -12,7 +12,7 @@ static const GuardImplantSpec kImplantSpecs[IMPLANT_COUNT] = {
         .short_tag        = "MANTIS",
         .ability_desc     = "Garras Louva-a-Deus // Corte brutal + alto desmembramento",
         .base_dmg         = 48,
-        .range            = 2.65f,
+        .range            = 2.80f,
         .crit_mult        = 1.65f,
         .dismember_chance = 0.85f,
         .cooldown         = 0.34f,
@@ -24,10 +24,10 @@ static const GuardImplantSpec kImplantSpecs[IMPLANT_COUNT] = {
         .short_tag        = "OPTICS",
         .ability_desc     = "Olhos Criticos // Smart-gun 2.5x ponto fraco",
         .base_dmg         = 34,
-        .range            = 9.5f,
+        .range            = 8.5f,
         .crit_mult        = 2.50f,
-        .dismember_chance = 0.60f,
-        .cooldown         = 0.42f,
+        .dismember_chance = 0.65f,
+        .cooldown         = 0.40f,
         .is_ranged        = true,
         .accent           = COL_AMBER
     },
@@ -36,10 +36,10 @@ static const GuardImplantSpec kImplantSpecs[IMPLANT_COUNT] = {
         .short_tag        = "SHOCK",
         .ability_desc     = "Soqueira Hidraulica // Nocaute instantaneo + impacto",
         .base_dmg         = 42,
-        .range            = 2.35f,
+        .range            = 2.50f,
         .crit_mult        = 1.50f,
         .dismember_chance = 0.55f,
-        .cooldown         = 0.45f,
+        .cooldown         = 0.44f,
         .is_ranged        = false,
         .accent           = COL_ORANGE
     },
@@ -48,10 +48,10 @@ static const GuardImplantSpec kImplantSpecs[IMPLANT_COUNT] = {
         .short_tag        = "EMP",
         .ability_desc     = "Palma EMP // Arco eletrico + sobrecarga neural",
         .base_dmg         = 36,
-        .range            = 6.8f,
+        .range            = 6.4f,
         .crit_mult        = 1.85f,
         .dismember_chance = 0.45f,
-        .cooldown         = 0.48f,
+        .cooldown         = 0.46f,
         .is_ranged        = true,
         .accent           = COL_VIOLET
     },
@@ -60,7 +60,7 @@ static const GuardImplantSpec kImplantSpecs[IMPLANT_COUNT] = {
         .short_tag        = "SANDY",
         .ability_desc     = "Acelerador Neural // Golpes ultra-rapidos + laminas",
         .base_dmg         = 40,
-        .range            = 3.0f,
+        .range            = 3.1f,
         .crit_mult        = 2.10f,
         .dismember_chance = 0.78f,
         .cooldown         = 0.22f,
@@ -72,10 +72,10 @@ static const GuardImplantSpec kImplantSpecs[IMPLANT_COUNT] = {
         .short_tag        = "TITAN",
         .ability_desc     = "Blindagem Subdermica // Carabina tatica + tanque",
         .base_dmg         = 44,
-        .range            = 8.0f,
+        .range            = 7.5f,
         .crit_mult        = 1.75f,
         .dismember_chance = 0.72f,
-        .cooldown         = 0.52f,
+        .cooldown         = 0.50f,
         .is_ranged        = true,
         .accent           = COL_CRIMSON
     }
@@ -131,11 +131,9 @@ static void guard_update(GameObject *self, EngineWorld *world, float dt) {
         return;
     }
     if (g->state == GUARD_HIJACKED) {
-        /* Controlled directly by player FPS controller */
         return;
     }
 
-    /* Check if another hijacked guard is hostile/visible when alert > 0 */
     if (f && f->fps.active && f->fps.hijacked_guard_idx >= 0) {
         GuardObj *host = &f->guards[f->fps.hijacked_guard_idx];
         if (host != g && host->state == GUARD_HIJACKED) {
@@ -153,7 +151,6 @@ static void guard_update(GameObject *self, EngineWorld *world, float dt) {
                     if (!FacilityIsSolid(f, nx, g->base.y)) g->base.x = nx;
                     if (!FacilityIsSolid(f, g->base.x, ny)) g->base.y = ny;
                 } else if (g->attack_cd <= 0.0f) {
-                    /* Hostile guard strikes hijacked host (reduced if arms severed!) */
                     int dmg = sp->base_dmg / 3;
                     if (g->limb_severed[LIMB_LEFT_ARM] && g->limb_severed[LIMB_RIGHT_ARM]) dmg = 4;
                     else if (g->limb_severed[LIMB_LEFT_ARM] || g->limb_severed[LIMB_RIGHT_ARM]) dmg = (dmg * 2) / 3;
@@ -167,7 +164,6 @@ static void guard_update(GameObject *self, EngineWorld *world, float dt) {
         }
     }
 
-    /* Normal patrol between waypoints A and B */
     float tx = g->going_to_b ? g->patrol_bx : g->patrol_ax;
     float ty = g->going_to_b ? g->patrol_by : g->patrol_ay;
     float dx = tx - g->base.x;
@@ -180,47 +176,70 @@ static void guard_update(GameObject *self, EngineWorld *world, float dt) {
         float vx = (dx / d) * spd * dt;
         float vy = (dy / d) * spd * dt;
         g->base.angle = atan2f(dy, dx);
+        g->ko_stars_t += dt * 7.5f; /* Reuse timer as crisp FireRed walk-bob phase */
         if (!f || !FacilityIsSolid(f, g->base.x + vx, g->base.y)) g->base.x += vx;
         if (!f || !FacilityIsSolid(f, g->base.x, g->base.y + vy)) g->base.y += vy;
     }
 }
 
+/* Crisp Pokémon FireRed 3/4 Top-Down realistic pixel-art character draw */
 static void guard_draw_2d(const GameObject *self, const EngineWorld *world, float ox, float oy, float scale) {
     (void)world;
     const GuardObj *g = (const GuardObj *)self;
     const GuardImplantSpec *sp = GuardGetImplantSpec(g->implant);
-    float sx = ox + self->x * scale;
-    float sy = oy + self->y * scale;
+    int sx = (int)floorf(ox + self->x * scale);
+    int sy = (int)floorf(oy + self->y * scale);
 
+    /* Crisp pixel elliptical ground shadow (signature FireRed grounding!) */
+    int sw_sh = (int)(scale * 0.44f);
+    int sh_sh = (int)(scale * 0.18f);
     if (g->state == GUARD_DEAD) {
-        DrawCircle((int)sx, (int)sy, scale * 0.45f, (Color){135, 16, 28, 175});
-    } else if (g->state == GUARD_KNOCKED_OUT) {
-        DrawCircle((int)sx, (int)sy, scale * 0.38f, (Color){40, 120, 180, 90});
+        DrawRectangle(sx - sw_sh - 3, sy - sh_sh, (sw_sh + 3) * 2, sh_sh * 2 + 2, (Color){128, 14, 26, 185});
     } else {
-        /* Vision cone */
-        float vx1 = sx + cosf(self->angle - 0.38f) * scale * 2.4f;
-        float vy1 = sy + sinf(self->angle - 0.38f) * scale * 2.4f;
-        float vx2 = sx + cosf(self->angle + 0.38f) * scale * 2.4f;
-        float vy2 = sy + sinf(self->angle + 0.38f) * scale * 2.4f;
-        Color vc = (g->state == GUARD_HIJACKED) ? (Color){72, 224, 142, 42}
-                 : (g->state == GUARD_COMBAT ? (Color){235, 64, 88, 46}
-                 : (Color){sp->accent.r, sp->accent.g, sp->accent.b, 32});
-        DrawTriangle((Vector2){sx, sy}, (Vector2){vx1, vy1}, (Vector2){vx2, vy2}, vc);
+        DrawRectangle(sx - sw_sh, sy - sh_sh / 2, sw_sh * 2, sh_sh, (Color){0, 0, 0, 125});
+        DrawRectangle(sx - sw_sh + 2, sy - sh_sh / 2 - 1, (sw_sh - 2) * 2, sh_sh + 2, (Color){0, 0, 0, 95});
     }
 
-    /* Render miniature realistic pixel-art guard sprite inside CCTV room! */
-    float sh = scale * 1.45f;
-    float sw = sh * 0.75f;
-    Rectangle dst = {sx - sw * 0.5f, sy - sh * 0.78f, sw, sh};
-    Color tint = (g->state == GUARD_DEAD) ? (Color){155, 85, 92, 235}
-               : (g->state == GUARD_KNOCKED_OUT ? (Color){120, 170, 210, 230} : WHITE);
+    /* FireRed 2-frame vertical walk bob */
+    int bob = 0;
+    if (g->state == GUARD_PATROL || g->state == GUARD_COMBAT || g->state == GUARD_HIJACKED) {
+        bob = (sinf(g->ko_stars_t) > 0.2f) ? -1 : 0;
+    }
+
+    /* Standing 3/4 sprite slightly taller than 1 tile (classic FireRed character proportion!) */
+    float spr_h = scale * 1.62f;
+    float spr_w = spr_h * 0.75f;
+    Rectangle dst = {
+        floorf((float)sx - spr_w * 0.5f),
+        floorf((float)sy - spr_h * 0.86f + (float)bob),
+        floorf(spr_w),
+        floorf(spr_h)
+    };
+    Color tint = (g->state == GUARD_DEAD) ? (Color){165, 92, 98, 240}
+               : (g->state == GUARD_KNOCKED_OUT ? (Color){126, 180, 224, 238} : WHITE);
     GuardDrawModularSprite(g, dst, tint, false, LIMB_TORSO);
 
-    /* Implant indicator pip */
-    Color badge = (g->state == GUARD_DEAD) ? COL_CRIMSON
-                : (g->state == GUARD_KNOCKED_OUT ? COL_BLUE
-                : (g->state == GUARD_HIJACKED ? COL_GREEN : sp->accent));
-    DrawRectangle((int)sx - 3, (int)(dst.y - 4), 6, 2, badge);
+    /* Knocked-out orbiting blue pixel stun stars */
+    if (g->state == GUARD_KNOCKED_OUT) {
+        for (int k = 0; k < 3; k++) {
+            float a = g->ko_stars_t * 3.8f + (float)k * 2.09f;
+            int px = sx + (int)(cosf(a) * 8.0f);
+            int py = (int)dst.y + (int)(dst.height * 0.58f) + (int)(sinf(a) * 3.0f);
+            DrawRectangle(px, py, 2, 2, (k == 0) ? COL_CYAN : COL_AMBER);
+        }
+    }
+
+    /* Compact pixel HP bar & implant status pip above head */
+    if (g->state != GUARD_DEAD) {
+        int bw = 20;
+        int bx = sx - bw / 2;
+        int by = (int)dst.y - 6;
+        Color bar_c = (g->state == GUARD_HIJACKED) ? COL_GREEN
+                    : (g->state == GUARD_KNOCKED_OUT ? COL_BLUE : sp->accent);
+        DrawRectangle(bx - 1, by - 1, bw + 2, 4, (Color){4, 8, 14, 210});
+        int fill = (bw * g->hp) / (g->max_hp > 0 ? g->max_hp : 1);
+        DrawRectangle(bx, by, fill, 2, bar_c);
+    }
 }
 
 static const ObjectVTable kGuardVTable = {
@@ -265,7 +284,7 @@ void GuardObjInit(GuardObj *g, int idx, GuardImplant imp, int room_id,
     g->speed      = (imp == IMPLANT_SANDEVISTAN) ? 1.85f : 1.15f;
     g->attack_cd  = 0.0f;
     g->hit_flash  = 0.0f;
-    g->ko_stars_t = 0.0f;
+    g->ko_stars_t = (float)idx * 1.1f;
 }
 
 bool GuardApplyHit(GuardObj *target, EngineWorld *world, int dmg, BodyLimb zone,
@@ -280,10 +299,9 @@ bool GuardApplyHit(GuardObj *target, EngineWorld *world, int dmg, BodyLimb zone,
     if (d < 0.001f) { dx = 1.0f; dy = 0.0f; }
     else { dx /= d; dy /= d; }
 
-    /* Non-lethal knockout (Nocautear!) */
     if (non_lethal) {
         target->stamina -= dmg;
-        if (f) FacilitySpawnBurst(f, target->base.x, target->base.y, 0.7f, COL_CYAN, 10);
+        if (f) FacilitySpawnBurst(f, target->base.x, target->base.y, 0.7f, COL_CYAN, 12);
         if (target->stamina <= 0) {
             target->stamina = 0;
             target->state = GUARD_KNOCKED_OUT;
@@ -295,7 +313,6 @@ bool GuardApplyHit(GuardObj *target, EngineWorld *world, int dmg, BodyLimb zone,
         return false;
     }
 
-    /* Lethal attack with per-limb dismemberment! */
     int eff = dmg - target->armor / 3;
     if (eff < 10) eff = 10;
     if (zone == LIMB_HEAD) eff = (int)((float)eff * 1.45f);
@@ -311,17 +328,14 @@ bool GuardApplyHit(GuardObj *target, EngineWorld *world, int dmg, BodyLimb zone,
             float lz = (zone == LIMB_HEAD) ? 0.85f : (zone == LIMB_LEGS ? 0.25f : 0.62f);
             FacilitySpawnLimb(f, target->sprite_asset, zone,
                               target->base.x, target->base.y, lz,
-                              dx + ((zone == LIMB_LEFT_ARM) ? -0.5f : 0.5f), dy);
-            FacilitySpawnBurst(f, target->base.x, target->base.y, lz, COL_CRIMSON, 18);
+                              dx + ((zone == LIMB_LEFT_ARM) ? -0.55f : 0.55f), dy);
+            FacilitySpawnBurst(f, target->base.x, target->base.y, lz, COL_CRIMSON, 20);
             FacilitySpawnBurst(f, target->base.x, target->base.y, lz, COL_AMBER, 10);
         }
-        if (zone == LIMB_HEAD) {
-            target->hp = 0; /* Decapitation = instant kill */
-        } else {
-            target->hp -= 24; /* Severe trauma damage */
-        }
+        if (zone == LIMB_HEAD) target->hp = 0;
+        else target->hp -= 24;
     } else if (f) {
-        FacilitySpawnBurst(f, target->base.x, target->base.y, 0.55f, COL_CRIMSON, 9);
+        FacilitySpawnBurst(f, target->base.x, target->base.y, 0.55f, COL_CRIMSON, 10);
     }
 
     if (target->hp <= 0) {
@@ -357,38 +371,35 @@ void GuardDrawModularSprite(const GuardObj *g, Rectangle dst, Color tint, bool s
         tint = (Color){255, 165, 165, tint.a};
     }
 
-    /* Fallen / Knocked-out / Dead pose flattens sprite on floor */
     if (g->state == GUARD_DEAD || g->state == GUARD_KNOCKED_OUT) {
-        float fh = dst.height * 0.36f;
+        float fh = dst.height * 0.40f;
         Rectangle flat = {dst.x, dst.y + dst.height - fh, dst.width, fh};
         for (int i = 0; i < LIMB_COUNT; i++) {
             if (g->limb_severed[i]) continue;
             Rectangle src = GuardLimbSrcRect((BodyLimb)i, tex.width, tex.height);
             Rectangle part = {
-                flat.x + (src.x / (float)tex.width) * flat.width,
-                flat.y + (src.y / (float)tex.height) * flat.height,
-                (src.width / (float)tex.width) * flat.width,
-                (src.height / (float)tex.height) * flat.height
+                floorf(flat.x + (src.x / (float)tex.width) * flat.width),
+                floorf(flat.y + (src.y / (float)tex.height) * flat.height),
+                ceilf((src.width / (float)tex.width) * flat.width),
+                ceilf((src.height / (float)tex.height) * flat.height)
             };
             DrawTexturePro(tex, src, part, (Vector2){0, 0}, 0.0f, tint);
         }
         return;
     }
 
-    /* Standing realistic pixel-art sprite rendered in modular limb pieces so severed limbs visibly vanish! */
     for (int i = 0; i < LIMB_COUNT; i++) {
         Rectangle src = GuardLimbSrcRect((BodyLimb)i, tex.width, tex.height);
         Rectangle part = {
-            dst.x + (src.x / (float)tex.width) * dst.width,
-            dst.y + (src.y / (float)tex.height) * dst.height,
-            (src.width / (float)tex.width) * dst.width,
-            (src.height / (float)tex.height) * dst.height
+            floorf(dst.x + (src.x / (float)tex.width) * dst.width),
+            floorf(dst.y + (src.y / (float)tex.height) * dst.height),
+            ceilf((src.width / (float)tex.width) * dst.width),
+            ceilf((src.height / (float)tex.height) * dst.height)
         };
         if (g->limb_severed[i]) {
-            /* Render sparking cybernetic wound stump where limb was severed */
             int cx = (int)(part.x + part.width * 0.5f);
             int cy = (int)(part.y + part.height * 0.25f);
-            DrawCircle(cx, cy, fmaxf(2.0f, dst.width * 0.06f), COL_BLOOD);
+            DrawRectangle(cx - 2, cy - 2, 4, 4, COL_BLOOD);
             DrawPixel(cx + 1, cy - 1, COL_AMBER);
             continue;
         }

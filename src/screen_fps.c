@@ -4,7 +4,7 @@
 #include "ui.h"
 
 void ScreenFPSUpdate(GameState *g, float dt) {
-    g->cursor_style = CURSOR_CROSSHAIR;
+    g->cursor_style = g->facility.fps.first_person_mode ? CURSOR_CROSSHAIR : CURSOR_RETICLE;
 
     if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_TAB) || !g->facility.fps.active) {
         FacilityStopHijack(&g->facility);

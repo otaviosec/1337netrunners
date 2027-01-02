@@ -10,7 +10,7 @@
 #include <stdio.h>
 
 static Rectangle desktop_icon_rect(int i, OsProfile os) {
-    if (os == OS_FUJIN) {
+    if (os == OS_FUJI) {
         /* macOS-like centered bottom glass dock! */
         float total_w = (float)MAX_APPS * 52.0f;
         float start_x = ((float)VIRTUAL_W - total_w) * 0.5f;
@@ -22,7 +22,7 @@ static Rectangle desktop_icon_rect(int i, OsProfile os) {
 }
 
 static Rectangle app_window_rect(OsProfile os) {
-    if (os == OS_FUJIN) {
+    if (os == OS_FUJI) {
         return (Rectangle){48.0f, 24.0f, 544.0f, 286.0f};
     }
     if (os == OS_DOORS) {
@@ -33,7 +33,7 @@ static Rectangle app_window_rect(OsProfile os) {
 }
 
 static Rectangle app_close_rect(Rectangle win, OsProfile os) {
-    if (os == OS_FUJIN) {
+    if (os == OS_FUJI) {
         /* macOS traffic-light red close button top-left! */
         return (Rectangle){win.x + 6.0f, win.y + 4.0f, 10.0f, 10.0f};
     }
@@ -83,7 +83,7 @@ void ScreenDesktopUpdate(GameState *g, float dt) {
 
     if (g->open_app == APP_NONE) {
         int prev = g->desktop_cursor;
-        if (os == OS_FUJIN) {
+        if (os == OS_FUJI) {
             if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) g->desktop_cursor = (g->desktop_cursor + 1) % MAX_APPS;
             if (IsKeyPressed(KEY_LEFT)  || IsKeyPressed(KEY_A)) g->desktop_cursor = (g->desktop_cursor + MAX_APPS - 1) % MAX_APPS;
         } else {
@@ -190,7 +190,7 @@ static void draw_os_chrome(const GameState *g) {
         /* Fujin (macOS parallel): Translucent top menu bar + centered bottom glass dock */
         DrawRectangle(0, 0, VIRTUAL_W, 19, (Color){14, 15, 26, 232});
         DrawRectangle(0, 19, VIRTUAL_W, 1, (Color){120, 108, 175, 160});
-        UiMicro("FUJIN OS", 10, 6, COL_VIOLET);
+        UiMicro("FUJI OS", 10, 6, COL_VIOLET);
         UiMicro("FILE  EDIT  NET  HIJACK", 70, 6, COL_SILVER);
         UiMicro(stat_buf, 234, 6, COL_TEXT_DIM);
         UiMicro(clock_buf, VIRTUAL_W - 106, 6, COL_SILVER);
@@ -282,7 +282,7 @@ void ScreenDesktopDraw(const GameState *g) {
 
         /* Selected app tooltip */
         const AppInfo *hi = DataGetApp(g->desktop_cursor);
-        int ty = (os == OS_FUJIN) ? 268 : (os == OS_DOORS ? 290 : 310);
+        int ty = (os == OS_FUJI) ? 268 : (os == OS_DOORS ? 290 : 310);
         UiPanel((Rectangle){92, (float)ty, 248.0f, 34.0f}, COL_PANEL, COL_BORDER_DIM, acc);
         UiMicro(hi->name, 100, ty + 6, acc);
         UiMicro(hi->subtitle, 100, ty + 19, COL_TEXT_DIM);
@@ -295,14 +295,14 @@ void ScreenDesktopDraw(const GameState *g) {
     UiPanel(win, (Color){7, 13, 23, 245}, acc, acc);
 
     Color bar_bg = (os == OS_DOORS) ? (Color){16, 38, 72, 255}
-                 : (os == OS_FUJIN ? (Color){24, 22, 42, 255} : (Color){9, 22, 32, 255});
+                 : (os == OS_FUJI ? (Color){24, 22, 42, 255} : (Color){9, 22, 32, 255});
     DrawRectangle((int)win.x + 1, (int)win.y + 1, (int)win.width - 2, 17, bar_bg);
     DrawRectangle((int)win.x + 1, (int)win.y + 18, (int)win.width - 2, 1, COL_BORDER);
 
     char wtitle[80];
     snprintf(wtitle, sizeof(wtitle), "%s // %s", ai->name, ai->subtitle);
 
-    if (os == OS_FUJIN) {
+    if (os == OS_FUJI) {
         /* Fujin (macOS) traffic-light buttons on top-left! */
         DrawCircle((int)win.x + 11, (int)win.y + 9, 3.5f, COL_CRIMSON);
         DrawCircle((int)win.x + 22, (int)win.y + 9, 3.5f, COL_AMBER);

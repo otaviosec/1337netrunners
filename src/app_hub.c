@@ -507,7 +507,7 @@ void AppSettingsUpdate(GameState *g, Rectangle win) {
 void AppSettingsDraw(const GameState *g, Rectangle win) {
     int wx = (int)win.x, wy = (int)win.y;
 
-    UiMicro("1. OPERATING SYSTEM (HACKOS / DOORS / FUJIN):", wx + 12, wy + 10, COL_AMBER);
+    UiMicro("1. OPERATING SYSTEM (HACKOS / DOORS / FUJI):", wx + 12, wy + 10, COL_AMBER);
     Color ocols[3] = {COL_CYAN, COL_BLUE, COL_VIOLET};
     static const char *osubs[3] = {"KALI LINUX PARALLEL", "WINDOWS PARALLEL", "MACOS PARALLEL"};
     for (int i = 0; i < OS_COUNT; i++) {

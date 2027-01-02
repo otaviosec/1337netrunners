@@ -72,17 +72,17 @@ void AppCamerasUpdate(GameState *g, float dt, Rectangle win) {
     /* Clicking inside live CCTV feed selects nearest guard in view */
     if (GfxClickedRect(feed) && f->cam_count > 0) {
         const FacilityRoom *rm = &f->rooms[f->cams[c->active_cam].room_id];
-        float scale = feed.width / 11.5f;
+        float scale = (float)TILE_PX * 1.35f;
         float cam_cx = (float)rm->x + (float)rm->w * 0.5f;
         float cam_cy = (float)rm->y + (float)rm->h * 0.5f;
         float ox = feed.x + feed.width * 0.5f - cam_cx * scale;
         float oy = feed.y + feed.height * 0.5f - cam_cy * scale;
         Vector2 mp = GfxMousePos();
         int best = -1;
-        float best_d = 32.0f;
+        float best_d = 34.0f;
         for (int i = 0; i < f->guard_count; i++) {
             float gx = ox + f->guards[i].base.x * scale;
-            float gy = oy + f->guards[i].base.y * scale - scale * 0.35f;
+            float gy = oy + f->guards[i].base.y * scale - scale * 0.45f;
             float d = hypotf(mp.x - gx, mp.y - gy);
             if (d < best_d) { best_d = d; best = i; }
         }
@@ -204,8 +204,8 @@ void AppCamerasDraw(const GameState *g, Rectangle win) {
 
     /* Bottom tactical tip box */
     UiPanel((Rectangle){win.x + 8, win.y + 242, 366, 36}, COL_PANEL_DARK, COL_BORDER_DIM, COL_AMBER);
-    UiMicro("CLIQUE EM UM GUARDA NA CAMERA OU USE SETAS", (int)win.x + 16, (int)win.y + 248, COL_TEXT);
-    UiMicro("INVADA O CORPO EM 1A PESSOA -> MATE, NOCAUTEIE OU DESMEMBRE!", (int)win.x + 16, (int)win.y + 261, COL_AMBER);
+    UiMicro("VISAO TOP-DOWN FIRERED REALISTA // CLIQUE EM UM GUARDA", (int)win.x + 16, (int)win.y + 248, COL_TEXT);
+    UiMicro("INVADA O CORPO -> ANDE, MATE, NOCAUTEIE OU DESMEMBRE! (V:1P)", (int)win.x + 16, (int)win.y + 261, COL_AMBER);
 
     /* Right Inspector Panel: Realistic Pixel-Art Guard Preview + Unique Implant! */
     float sx = win.x + 382.0f;
@@ -252,7 +252,7 @@ void AppCamerasDraw(const GameState *g, Rectangle win) {
 
     /* Action Buttons */
     bool can_hijack = (sg->state != GUARD_DEAD && sg->state != GUARD_KNOCKED_OUT);
-    UiButton((Rectangle){sx, win.y + 150, 146, 30}, "INVADIR 1P", "HIJACK", can_hijack,
+    UiButton((Rectangle){sx, win.y + 150, 146, 30}, "INVADIR", "HIJACK", can_hijack,
              can_hijack ? COL_CRIMSON : COL_BORDER);
     UiButton((Rectangle){sx, win.y + 186, 146, 24}, "FILTER", kFilterNames[c->filter], false, COL_CYAN);
     UiButton((Rectangle){sx, win.y + 216, 146, 26}, "NOVA EMPRESA", "GEN", false, COL_AMBER);

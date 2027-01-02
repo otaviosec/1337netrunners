@@ -21,7 +21,7 @@
         },
         "osProfile": {
           "type": "number",
-          "description": "Selected fictional OS index (0=HackOS, 1=Doors, 2=Fujin)."
+          "description": "Selected fictional OS index (0=HackOS, 1=Doors, 2=Fuji)."
         },
         "wallpaperIdx": {
           "type": "number",

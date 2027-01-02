@@ -37,21 +37,54 @@ static const char *kRoomTitles[6] = {
     "REACTOR BAY"
 };
 
+static void prop_draw_2d(const GameObject *self, const EngineWorld *world, float ox, float oy, float scale) {
+    (void)world;
+    const PropObj *p = (const PropObj *)self;
+    int px = (int)floorf(ox + (self->x - 0.5f) * scale);
+    int py = (int)floorf(oy + (self->y - 0.5f) * scale);
+    TilesetDrawProp(p->kind, px, py, scale / (float)TILE_PX, (float)GetTime(), p->hacked);
+}
+
+static const ObjectVTable kPropVTable = {
+    .update    = NULL,
+    .draw_2d   = prop_draw_2d,
+    .on_damage = NULL,
+    .destroy   = NULL
+};
+
+static void add_prop(Facility *f, PropKind kind, float tx, float ty, bool solid) {
+    if (f->prop_count >= FAC_MAX_PROPS) return;
+    PropObj *p = &f->props[f->prop_count++];
+    GameObjectInit(&p->base, OBJ_PROP, "prop", tx, ty, &kPropVTable);
+    p->kind   = kind;
+    p->solid  = solid;
+    p->hacked = false;
+    EngineWorldAdd(&f->world, &p->base);
+}
+
 bool FacilityIsSolid(const Facility *f, float wx, float wy) {
     int gx = (int)floorf(wx);
     int gy = (int)floorf(wy);
     if (gx < 0 || gx >= FAC_GRID_W || gy < 0 || gy >= FAC_GRID_H) return true;
     FacilityTile t = f->grid[gy][gx];
-    return (t != TILE_FLOOR && t != TILE_DOOR);
+    if (t != TILE_FLOOR && t != TILE_DOOR) return true;
+
+    for (int i = 0; i < f->prop_count; i++) {
+        const PropObj *p = &f->props[i];
+        if (!p->solid) continue;
+        if (fabsf(wx - p->base.x) < 0.36f && fabsf(wy - p->base.y) < 0.34f) return true;
+    }
+    return false;
 }
 
-static void carve_room(Facility *f, int x, int y, int w, int h, FacilityTile wall_type) {
+static void carve_room(Facility *f, int x, int y, int w, int h, FacilityTile wall_type, TileSpriteId floor_tile) {
     for (int ry = y; ry < y + h && ry < FAC_GRID_H; ry++) {
         for (int rx = x; rx < x + w && rx < FAC_GRID_W; rx++) {
             if (rx == x || rx == x + w - 1 || ry == y || ry == y + h - 1) {
                 if (f->grid[ry][rx] == TILE_VOID) f->grid[ry][rx] = wall_type;
             } else {
                 f->grid[ry][rx] = TILE_FLOOR;
+                f->floor_map[ry][rx] = floor_tile;
             }
         }
     }
@@ -61,7 +94,10 @@ static void carve_corridor(Facility *f, int x0, int y0, int x1, int y1) {
     int cx = x0, cy = y0;
     while (cx != x1) {
         if (cx > 1 && cx < FAC_GRID_W - 2 && cy > 1 && cy < FAC_GRID_H - 2) {
-            f->grid[cy][cx] = TILE_FLOOR;
+            if (f->grid[cy][cx] != TILE_FLOOR) {
+                f->grid[cy][cx] = TILE_FLOOR;
+                f->floor_map[cy][cx] = TS_FLOOR_CORRIDOR;
+            }
             if (f->grid[cy - 1][cx] == TILE_VOID) f->grid[cy - 1][cx] = TILE_WALL_CONCRETE;
             if (f->grid[cy + 1][cx] == TILE_VOID) f->grid[cy + 1][cx] = TILE_WALL_CONCRETE;
         }
@@ -69,7 +105,10 @@ static void carve_corridor(Facility *f, int x0, int y0, int x1, int y1) {
     }
     while (cy != y1) {
         if (cx > 1 && cx < FAC_GRID_W - 2 && cy > 1 && cy < FAC_GRID_H - 2) {
-            f->grid[cy][cx] = TILE_FLOOR;
+            if (f->grid[cy][cx] != TILE_FLOOR) {
+                f->grid[cy][cx] = TILE_FLOOR;
+                f->floor_map[cy][cx] = TS_FLOOR_CORRIDOR;
+            }
             if (f->grid[cy][cx - 1] == TILE_VOID) f->grid[cy][cx - 1] = TILE_WALL_CONCRETE;
             if (f->grid[cy][cx + 1] == TILE_VOID) f->grid[cy][cx + 1] = TILE_WALL_CONCRETE;
         }
@@ -92,14 +131,18 @@ void FacilityGenerate(Facility *f, uint32_t seed, int corp_index) {
     for (int y = 0; y < FAC_GRID_H; y++) {
         for (int x = 0; x < FAC_GRID_W; x++) {
             f->grid[y][x] = TILE_VOID;
+            f->floor_map[y][x] = TS_FLOOR_CORRIDOR;
         }
     }
 
-    /* Procedurally generate 6 interconnected corporate rooms in a 3x2 sector layout */
     Color rcols[6] = {COL_CYAN, COL_GREEN, COL_AMBER, COL_VIOLET, COL_BLUE, COL_ORANGE};
     FacilityTile wtypes[6] = {
         TILE_WALL_GLASS, TILE_WALL_SERVER, TILE_WALL_CONCRETE,
         TILE_WALL_GLASS, TILE_WALL_SERVER, TILE_WALL_CONCRETE
+    };
+    TileSpriteId fltypes[6] = {
+        TS_FLOOR_MARBLE, TS_FLOOR_SERVER, TS_FLOOR_HAZARD,
+        TS_FLOOR_MARBLE, TS_FLOOR_CARPET, TS_FLOOR_CORRIDOR
     };
 
     f->room_count = 6;
@@ -114,37 +157,61 @@ void FacilityGenerate(Facility *f, uint32_t seed, int corp_index) {
         if (ry + rh >= FAC_GRID_H - 1) ry = FAC_GRID_H - 1 - rh;
 
         FacilityRoom *rm = &f->rooms[i];
-        rm->id        = i;
-        rm->x         = rx;
-        rm->y         = ry;
-        rm->w         = rw;
-        rm->h         = rh;
-        rm->cam_x     = rx + rw / 2;
-        rm->cam_y     = ry + rh / 2;
-        rm->light_col = rcols[i];
+        rm->id         = i;
+        rm->x          = rx;
+        rm->y          = ry;
+        rm->w          = rw;
+        rm->h          = rh;
+        rm->cam_x      = rx + rw / 2;
+        rm->cam_y      = ry + rh / 2;
+        rm->light_col  = rcols[i];
+        rm->floor_tile = fltypes[i];
         snprintf(rm->name, sizeof(rm->name), "%s", kRoomTitles[i]);
 
-        carve_room(f, rx, ry, rw, rh, wtypes[i]);
+        carve_room(f, rx, ry, rw, rh, wtypes[i], fltypes[i]);
     }
 
-    /* Connect rooms with wide walkable corridors */
     for (int i = 0; i < 5; i++) {
         carve_corridor(f, f->rooms[i].cam_x, f->rooms[i].cam_y,
                        f->rooms[i + 1].cam_x, f->rooms[i + 1].cam_y);
     }
-    /* Cross-link top and bottom rows so loops exist for stealth flanking */
     carve_corridor(f, f->rooms[0].cam_x, f->rooms[0].cam_y, f->rooms[3].cam_x, f->rooms[3].cam_y);
     carve_corridor(f, f->rooms[1].cam_x, f->rooms[1].cam_y, f->rooms[4].cam_x, f->rooms[4].cam_y);
 
-    /* Add procedural interior server pillars inside large rooms */
+    /* Furnish every procedural corporate room with FireRed-style 3/4 pixel props! */
     for (int i = 0; i < f->room_count; i++) {
         FacilityRoom *rm = &f->rooms[i];
-        if (rm->w >= 7 && rm->h >= 7 && (prng_next() % 2 == 0)) {
-            f->grid[rm->y + 3][rm->x + 3] = TILE_WALL_SERVER;
+        /* Corner atrium plants, desks, server towers, crates, hackable terminals, steam vents */
+        if (i == 0) {
+            add_prop(f, PROP_HOLO_PLANT, (float)(rm->x + 1) + 0.5f, (float)(rm->y + 1) + 0.5f, true);
+            add_prop(f, PROP_HOLO_PLANT, (float)(rm->x + rm->w - 2) + 0.5f, (float)(rm->y + 1) + 0.5f, true);
+            add_prop(f, PROP_DESK,       (float)rm->cam_x + 0.5f, (float)(rm->y + 1) + 0.5f, true);
+            add_prop(f, PROP_TERM_CONSOLE,(float)(rm->x + 1) + 0.5f, (float)(rm->y + rm->h - 2) + 0.5f, true);
+        } else if (i == 1) {
+            add_prop(f, PROP_SERVER_TOWER, (float)(rm->x + 1) + 0.5f, (float)(rm->y + 1) + 0.5f, true);
+            add_prop(f, PROP_SERVER_TOWER, (float)(rm->x + rm->w - 2) + 0.5f, (float)(rm->y + 1) + 0.5f, true);
+            add_prop(f, PROP_TERM_CONSOLE, (float)rm->cam_x + 0.5f, (float)(rm->y + 1) + 0.5f, true);
+            add_prop(f, PROP_STEAM_VENT,   (float)rm->cam_x + 0.5f, (float)rm->cam_y + 0.5f, false);
+        } else if (i == 2) {
+            add_prop(f, PROP_CRATE,        (float)(rm->x + 1) + 0.5f, (float)(rm->y + 1) + 0.5f, true);
+            add_prop(f, PROP_CRATE,        (float)(rm->x + rm->w - 2) + 0.5f, (float)(rm->y + rm->h - 2) + 0.5f, true);
+            add_prop(f, PROP_TERM_CONSOLE, (float)(rm->x + rm->w - 2) + 0.5f, (float)(rm->y + 1) + 0.5f, true);
+        } else if (i == 3) {
+            add_prop(f, PROP_DESK,         (float)(rm->x + 1) + 0.5f, (float)(rm->y + 1) + 0.5f, true);
+            add_prop(f, PROP_TERM_CONSOLE, (float)(rm->x + rm->w - 2) + 0.5f, (float)(rm->y + 1) + 0.5f, true);
+            add_prop(f, PROP_HOLO_PLANT,   (float)(rm->x + 1) + 0.5f, (float)(rm->y + rm->h - 2) + 0.5f, true);
+        } else if (i == 4) {
+            add_prop(f, PROP_DESK,         (float)rm->cam_x + 0.5f, (float)(rm->y + 1) + 0.5f, true);
+            add_prop(f, PROP_HOLO_PLANT,   (float)(rm->x + rm->w - 2) + 0.5f, (float)(rm->y + 1) + 0.5f, true);
+            add_prop(f, PROP_SERVER_TOWER, (float)(rm->x + 1) + 0.5f, (float)(rm->y + rm->h - 2) + 0.5f, true);
+        } else {
+            add_prop(f, PROP_CRATE,        (float)(rm->x + 1) + 0.5f, (float)(rm->y + 1) + 0.5f, true);
+            add_prop(f, PROP_STEAM_VENT,   (float)rm->cam_x + 0.5f, (float)rm->cam_y + 0.5f, false);
+            add_prop(f, PROP_TERM_CONSOLE, (float)(rm->x + rm->w - 2) + 0.5f, (float)(rm->y + rm->h - 2) + 0.5f, true);
         }
     }
 
-    /* Mount 6 CCTV Camera objects (one per procedural room) */
+    /* Mount 6 CCTV cameras */
     f->cam_count = f->room_count;
     for (int i = 0; i < f->cam_count; i++) {
         FacilityCamObj *cam = &f->cams[i];
@@ -158,25 +225,25 @@ void FacilityGenerate(Facility *f, uint32_t seed, int corp_index) {
         EngineWorldAdd(&f->world, &cam->base);
     }
 
-    /* Spawn 8 realistic corporate guards with diverse unique cyberware implants */
+    /* Spawn 8 realistic pixel-art guards with unique cyberware implants on guaranteed walkable tiles */
     f->guard_count = 8;
     for (int i = 0; i < f->guard_count; i++) {
         int rid = i % f->room_count;
         FacilityRoom *rm = &f->rooms[rid];
-        float ax = (float)(rm->x + 1) + 0.5f + (float)(i % 2) * 1.2f;
-        float ay = (float)(rm->y + 1) + 0.5f;
-        float bx = (float)(rm->x + rm->w - 2) + 0.5f;
+        float ax = (float)rm->cam_x + 0.5f + ((i >= 6) ? 1.0f : -1.0f);
+        float ay = (float)rm->cam_y + 0.5f;
+        float bx = (float)rm->cam_x + 0.5f + ((i >= 6) ? -1.0f : 1.0f);
         float by = (float)(rm->y + rm->h - 2) + 0.5f;
         if (FacilityIsSolid(f, ax, ay)) { ax = (float)rm->cam_x + 0.5f; ay = (float)rm->cam_y + 0.5f; }
         if (FacilityIsSolid(f, bx, by)) { bx = (float)rm->cam_x + 0.5f; by = (float)rm->cam_y + 0.5f; }
 
-        /* Guarantee first 4 guards showcase Mantis Blades, Crit-Optics, Shock Knuckles, EMP Palm */
         GuardImplant imp = (i < IMPLANT_COUNT) ? (GuardImplant)i : (GuardImplant)(prng_next() % IMPLANT_COUNT);
         GuardObjInit(&f->guards[i], i, imp, rid, ax, ay, bx, by);
         EngineWorldAdd(&f->world, &f->guards[i].base);
     }
 
     f->fps.active             = false;
+    f->fps.first_person_mode  = false; /* Default: FireRed 3/4 Top-Down Realistic Pixel-Art RPG! */
     f->fps.hijacked_guard_idx = -1;
     f->fps.target_limb        = LIMB_HEAD;
 }
@@ -191,7 +258,7 @@ void FacilitySpawnBurst(Facility *f, float x, float y, float z, Color c, int cou
                 p->y        = y;
                 p->z        = z;
                 float a     = ((float)(prng_next() % 628)) / 100.0f;
-                float spd   = 0.8f + ((float)(prng_next() % 220)) / 100.0f;
+                float spd   = 0.8f + ((float)(prng_next() % 240)) / 100.0f;
                 p->vx       = cosf(a) * spd;
                 p->vy       = sinf(a) * spd;
                 p->vz       = 0.7f + ((float)(prng_next() % 180)) / 100.0f;
@@ -229,117 +296,234 @@ void FacilityUpdate(Facility *f, float dt) {
     }
 }
 
-/* ==================== REAL-TIME PROCEDURAL CCTV RENDERER ==================== */
+/* ==================== FIRERED 3/4 TOP-DOWN REALISTIC PIXEL RENDERER ==================== */
 
-void FacilityDrawCameraView(const Facility *f, int cam_idx, Rectangle feed, int filter_mode,
-                            float time_sec, int selected_guard_idx) {
-    if (cam_idx < 0 || cam_idx >= f->cam_count) cam_idx = 0;
-    const FacilityRoom *rm = &f->rooms[f->cams[cam_idx].room_id];
+static void draw_pixel_vision_cone(int ox, int oy, float angle, float radius_px, Color col) {
+    /* Dithered crisp pixel-stepped vision sector (100% pixelated!) */
+    int steps = 10;
+    for (int s = 2; s <= steps; s++) {
+        float r = radius_px * ((float)s / (float)steps);
+        int arc_pts = s + 2;
+        for (int a = -arc_pts; a <= arc_pts; a++) {
+            float ang = angle + ((float)a / (float)arc_pts) * 0.42f;
+            int px = (ox + (int)(cosf(ang) * r)) & ~1;
+            int py = (oy + (int)(sinf(ang) * r)) & ~1;
+            DrawRectangle(px, py, 2, 2, col);
+        }
+    }
+}
 
-    /* Zoom into the selected procedural corporate room + surrounding corridors */
-    float view_tiles_w = 11.5f;
-    float scale = feed.width / view_tiles_w;
-    float cam_cx = (float)rm->x + (float)rm->w * 0.5f;
-    float cam_cy = (float)rm->y + (float)rm->h * 0.5f;
-    float ox = feed.x + feed.width * 0.5f - cam_cx * scale;
-    float oy = feed.y + feed.height * 0.5f - cam_cy * scale;
+void FacilityDrawTopDown(const Facility *f, Rectangle viewport, float cam_wx, float cam_wy,
+                         float tile_scale, int filter_mode, float time_sec,
+                         int highlight_guard_idx, bool show_aim_hud) {
+    float scale = (float)TILE_PX * tile_scale;
+    float ox = floorf(viewport.x + viewport.width * 0.5f - cam_wx * scale);
+    float oy = floorf(viewport.y + viewport.height * 0.5f - cam_wy * scale);
 
-    BeginScissorMode((int)feed.x, (int)feed.y, (int)feed.width, (int)feed.height);
-    DrawRectangleRec(feed, (Color){4, 8, 14, 255});
+    BeginScissorMode((int)viewport.x, (int)viewport.y, (int)viewport.width, (int)viewport.height);
+    DrawRectangleRec(viewport, (Color){5, 9, 15, 255});
 
-    /* Draw procedural corporate architectural tiles in crisp pixel-art shading */
+    /* PASS 1 & 2: Realistic 24x24 Pixel-Art Floors + Cast Shadows + 3/4 FireRed Walls */
     for (int gy = 0; gy < FAC_GRID_H; gy++) {
         for (int gx = 0; gx < FAC_GRID_W; gx++) {
-            float tx = ox + (float)gx * scale;
-            float ty = oy + (float)gy * scale;
-            if (tx + scale < feed.x || tx > feed.x + feed.width ||
-                ty + scale < feed.y || ty > feed.y + feed.height) continue;
+            int ix = (int)(ox + (float)gx * scale);
+            int iy = (int)(oy + (float)gy * scale);
+            int isz = (int)ceilf(scale);
+            if (ix + isz < (int)viewport.x || ix > (int)(viewport.x + viewport.width) ||
+                iy + isz < (int)viewport.y || iy > (int)(viewport.y + viewport.height)) {
+                continue;
+            }
 
-            int ix = (int)floorf(tx), iy = (int)floorf(ty);
-            int isz = (int)ceilf(scale) + 1;
             FacilityTile t = f->grid[gy][gx];
+            if (t == TILE_VOID) {
+                TilesetDrawTile(TS_WALL_ROOF, ix, iy, tile_scale, (Color){160, 175, 195, 255});
+                continue;
+            }
 
             if (t == TILE_FLOOR || t == TILE_DOOR) {
-                bool checker = ((gx + gy) & 1) == 0;
-                Color fl = checker ? (Color){16, 24, 34, 255} : (Color){13, 20, 30, 255};
-                DrawRectangle(ix, iy, isz, isz, fl);
-                DrawRectangleLines(ix, iy, isz, isz, (Color){24, 36, 52, 160});
-                /* Subtle specular reflection dot */
-                if (((gx * 7 + gy * 13) % 5) == 0) {
-                    DrawPixel(ix + isz / 2, iy + isz / 2, (Color){rm->light_col.r, rm->light_col.g, rm->light_col.b, 48});
+                TileSpriteId ft = (t == TILE_DOOR) ? TS_DOOR_OPEN : f->floor_map[gy][gx];
+                TilesetDrawTile(ft, ix, iy, tile_scale, WHITE);
+
+                /* Authentic FireRed architectural cast shadow from walls NORTH and WEST! */
+                if (gy > 0 && f->grid[gy - 1][gx] != TILE_FLOOR && f->grid[gy - 1][gx] != TILE_DOOR) {
+                    DrawRectangle(ix, iy, isz, (int)(5.0f * tile_scale), (Color){0, 0, 0, 110});
+                    DrawRectangle(ix, iy + (int)(5.0f * tile_scale), isz, (int)(3.0f * tile_scale), (Color){0, 0, 0, 52});
                 }
-            } else if (t == TILE_WALL_CONCRETE) {
-                DrawRectangle(ix, iy, isz, isz, (Color){32, 42, 56, 255});
-                DrawRectangle(ix, iy, isz, 3, (Color){54, 68, 86, 255});
-                DrawRectangle(ix, iy + isz - 3, isz, 3, (Color){14, 19, 28, 255});
-                DrawRectangleLines(ix, iy, isz, isz, (Color){20, 28, 40, 255});
-            } else if (t == TILE_WALL_GLASS) {
-                DrawRectangle(ix, iy, isz, isz, (Color){18, 44, 64, 255});
-                DrawRectangle(ix + 2, iy + 2, isz - 4, 2, COL_CYAN);
-                DrawLine(ix + 2, iy + isz - 3, ix + isz - 3, iy + 2, (Color){120, 232, 255, 85});
-                DrawRectangleLines(ix, iy, isz, isz, COL_TEAL);
-            } else if (t == TILE_WALL_SERVER) {
-                DrawRectangle(ix, iy, isz, isz, (Color){12, 18, 26, 255});
-                DrawRectangleLines(ix, iy, isz, isz, COL_BORDER);
-                /* Blinking server rack diodes */
-                for (int r = 0; r < 3; r++) {
-                    bool on = ((int)(time_sec * 4.0f) + gx + gy + r) % 3 != 0;
-                    DrawRectangle(ix + 4, iy + 5 + r * 7, isz - 8, 2, on ? COL_CYAN : (Color){22, 40, 56, 255});
-                    DrawPixel(ix + isz - 6, iy + 5 + r * 7, on ? COL_AMBER : COL_BORDER_DIM);
+                if (gx > 0 && f->grid[gy][gx - 1] != TILE_FLOOR && f->grid[gy][gx - 1] != TILE_DOOR) {
+                    DrawRectangle(ix, iy, (int)(4.0f * tile_scale), isz, (Color){0, 0, 0, 72});
+                }
+            } else {
+                /* 3/4 FireRed perspective wall: show textured front vertical facade if south tile is walkable! */
+                bool south_walkable = (gy + 1 < FAC_GRID_H) &&
+                                      (f->grid[gy + 1][gx] == TILE_FLOOR || f->grid[gy + 1][gx] == TILE_DOOR);
+                if (south_walkable) {
+                    TileSpriteId wt = (t == TILE_WALL_GLASS) ? TS_WALL_GLASS
+                                    : (t == TILE_WALL_SERVER ? TS_WALL_SERVER : TS_WALL_CONCRETE);
+                    TilesetDrawTile(wt, ix, iy, tile_scale, WHITE);
+                    /* Live animated server diodes on front wall facade */
+                    if (t == TILE_WALL_SERVER) {
+                        bool blink = ((int)(time_sec * 4.5f) + gx * 3 + gy) % 3 != 0;
+                        DrawRectangle(ix + (int)(18.0f * tile_scale), iy + (int)(10.0f * tile_scale),
+                                      (int)fmaxf(2.0f, 2.0f * tile_scale), (int)fmaxf(2.0f, 2.0f * tile_scale),
+                                      blink ? COL_CYAN : COL_AMBER);
+                    }
+                } else {
+                    TilesetDrawTile(TS_WALL_ROOF, ix, iy, tile_scale, WHITE);
+                    /* Crisp roof edge highlight bordering walkable tiles */
+                    if (gx + 1 < FAC_GRID_W && f->grid[gy][gx + 1] == TILE_FLOOR) {
+                        DrawRectangle(ix + isz - 2, iy, 2, isz, (Color){68, 92, 118, 255});
+                    }
+                    if (gx > 0 && f->grid[gy][gx - 1] == TILE_FLOOR) {
+                        DrawRectangle(ix, iy, 2, isz, (Color){44, 62, 82, 255});
+                    }
+                    if (gy > 0 && f->grid[gy - 1][gx] == TILE_FLOOR) {
+                        DrawRectangle(ix, iy, isz, 2, (Color){78, 108, 136, 255});
+                    }
                 }
             }
         }
     }
 
-    /* Ambient room ceiling light pool */
-    DrawCircleGradient((int)(ox + cam_cx * scale), (int)(oy + cam_cy * scale),
-                       scale * 3.6f, (Color){rm->light_col.r, rm->light_col.g, rm->light_col.b, 38},
-                       (Color){0, 0, 0, 0});
-
-    /* Polymorphic EngineWorld 2D draw: renders severed limbs + realistic pixel-art guards live! */
-    EngineWorldDraw2D(&f->world, ox, oy, scale);
-
-    /* Particles */
-    for (int i = 0; i < FAC_MAX_PARTICLES; i++) {
-        if (!f->particles[i].active) continue;
-        int px = (int)(ox + f->particles[i].x * scale);
-        int py = (int)(oy + f->particles[i].y * scale);
-        DrawRectangle(px, py, f->particles[i].size, f->particles[i].size, f->particles[i].color);
+    /* Subtle pixelated ceiling light pools per room */
+    for (int i = 0; i < f->room_count; i++) {
+        const FacilityRoom *rm = &f->rooms[i];
+        int rx = (int)(ox + ((float)rm->x + (float)rm->w * 0.5f) * scale);
+        int ry = (int)(oy + ((float)rm->y + (float)rm->h * 0.5f) * scale);
+        int rad = (int)(scale * 2.2f);
+        if (rx + rad < (int)viewport.x || rx - rad > (int)(viewport.x + viewport.width)) continue;
+        GfxDrawDitherShade((Rectangle){(float)(rx - rad / 2), (float)(ry - rad / 2), (float)rad, (float)rad},
+                           (Color){rm->light_col.r, rm->light_col.g, rm->light_col.b, 16});
     }
 
-    /* Highlight selected guard with neural hijack target bracket */
-    if (selected_guard_idx >= 0 && selected_guard_idx < f->guard_count) {
-        const GuardObj *sg = &f->guards[selected_guard_idx];
+    /* Vision cones underneath characters (dithered pixel-art cones!) */
+    for (int i = 0; i < f->guard_count; i++) {
+        const GuardObj *g = &f->guards[i];
+        if (g->state == GUARD_DEAD || g->state == GUARD_KNOCKED_OUT) continue;
+        const GuardImplantSpec *sp = GuardGetImplantSpec(g->implant);
+        int gx = (int)(ox + g->base.x * scale);
+        int gy = (int)(oy + g->base.y * scale);
+        Color vc = (g->state == GUARD_HIJACKED) ? (Color){72, 224, 142, 46}
+                 : (g->state == GUARD_COMBAT ? (Color){235, 64, 88, 52}
+                 : (Color){sp->accent.r, sp->accent.g, sp->accent.b, 36});
+        draw_pixel_vision_cone(gx, gy, g->base.angle, scale * 2.4f, vc);
+    }
+
+    /* PASS 4: EXACT POKÉMON FIRERED Y-SORTED PAINTER'S ALGORITHM (Props + Guards + Severed Limbs!) */
+    const GameObject *sorted[ENGINE_MAX_OBJECTS];
+    int scount = 0;
+    for (int i = 0; i < f->world.count; i++) {
+        const GameObject *o = f->world.objects[i];
+        if (!o || !o->active || !o->visible || !o->vtable || !o->vtable->draw_2d) continue;
+        sorted[scount++] = o;
+    }
+    /* Insertion sort by foot Y coordinate (back-to-front) */
+    for (int i = 1; i < scount; i++) {
+        const GameObject *key = sorted[i];
+        int j = i - 1;
+        while (j >= 0 && sorted[j]->y > key->y) {
+            sorted[j + 1] = sorted[j];
+            j--;
+        }
+        sorted[j + 1] = key;
+    }
+    for (int i = 0; i < scount; i++) {
+        sorted[i]->vtable->draw_2d(sorted[i], &f->world, ox, oy, scale);
+    }
+
+    /* PASS 5: Top-Down Combat FX (Mantis Slash Arc, Crit-Optics Laser, EMP Bolt, Knockout Ring) */
+    if (f->fps.fx_t > 0.0f) {
+        int x0 = (int)(ox + f->fps.fx_x * scale);
+        int y0 = (int)(oy + f->fps.fx_y * scale - scale * 0.4f);
+        int x1 = (int)(ox + f->fps.fx_tx * scale);
+        int y1 = (int)(oy + f->fps.fx_ty * scale - scale * 0.4f);
+        if (f->fps.fx_is_ko) {
+            int r = (int)((1.2f - f->fps.fx_t) * scale * 1.4f);
+            DrawRectangleLines(x1 - r, y1 - r, r * 2, r * 2, COL_CYAN);
+            DrawRectangleLines(x1 - r + 2, y1 - r + 2, r * 2 - 4, r * 2 - 4, COL_AMBER);
+        } else {
+            const GuardObj *host = (f->fps.hijacked_guard_idx >= 0) ? &f->guards[f->fps.hijacked_guard_idx] : NULL;
+            Color fc = host ? GuardGetImplantSpec(host->implant)->accent : COL_CYAN;
+            if (host && !GuardGetImplantSpec(host->implant)->is_ranged) {
+                /* Dual Mantis Blade scissor slash arc in pixel art! */
+                DrawLine(x1 - 14, y1 - 12, x1 + 14, y1 + 12, fc);
+                DrawLine(x1 - 13, y1 - 12, x1 + 15, y1 + 12, WHITE);
+                DrawLine(x1 - 14, y1 + 12, x1 + 14, y1 - 12, fc);
+                DrawLine(x1 - 13, y1 + 12, x1 + 15, y1 - 12, WHITE);
+            } else {
+                /* Crit-Optics smart-laser / EMP lightning beam */
+                DrawLine(x0, y0, x1, y1, fc);
+                DrawLine(x0, y0 + 1, x1, y1 + 1, WHITE);
+                DrawRectangle(x1 - 3, y1 - 3, 6, 6, COL_AMBER);
+            }
+        }
+    }
+
+    /* Pixel blood / spark / coolant particles */
+    for (int i = 0; i < FAC_MAX_PARTICLES; i++) {
+        const PixelParticle *p = &f->particles[i];
+        if (!p->active) continue;
+        int px = (int)(ox + p->x * scale);
+        int py = (int)(oy + p->y * scale - p->z * scale * 0.5f);
+        DrawRectangle(px, py, p->size + 1, p->size + 1, p->color);
+    }
+
+    /* Highlight selected guard in CCTV or active aim target in Top-Down Hijack */
+    if (highlight_guard_idx >= 0 && highlight_guard_idx < f->guard_count) {
+        const GuardObj *sg = &f->guards[highlight_guard_idx];
         int gx = (int)(ox + sg->base.x * scale);
-        int gy = (int)(oy + sg->base.y * scale - scale * 0.35f);
+        int gy = (int)(oy + sg->base.y * scale - scale * 0.48f);
         int br = (int)(scale * 0.65f);
         Color hc = (sg->state == GUARD_DEAD) ? COL_CRIMSON : COL_AMBER;
         DrawRectangleLines(gx - br, gy - br, br * 2, br * 2, hc);
         UiMicro(sg->callsign, gx - br, gy - br - 9, hc);
     }
 
-    /* Filter overlays */
-    if (filter_mode == 1) { /* NIGHT-VIS */
-        DrawRectangleRec(feed, (Color){12, 58, 22, 65});
-    } else if (filter_mode == 2) { /* THERMAL */
-        DrawRectangleRec(feed, (Color){62, 14, 72, 72});
-    } else if (filter_mode == 3) { /* DECRYPT */
-        for (int y = (int)feed.y; y < (int)(feed.y + feed.height); y += 14) {
-            DrawLine((int)feed.x, y, (int)(feed.x + feed.width), y, (Color){72, 224, 248, 34});
+    /* In Top-Down Hijack mode: draw aim laser + limb-target lock box on enemy in range! */
+    if (show_aim_hud && f->fps.active && f->fps.hijacked_guard_idx >= 0) {
+        const GuardObj *host = &f->guards[f->fps.hijacked_guard_idx];
+        const GuardImplantSpec *sp = GuardGetImplantSpec(host->implant);
+        int hx = (int)(ox + host->base.x * scale);
+        int hy = (int)(oy + host->base.y * scale - scale * 0.35f);
+        int ax = hx + (int)(cosf(host->base.angle) * scale * fminf(sp->range, 4.5f));
+        int ay = hy + (int)(sinf(host->base.angle) * scale * fminf(sp->range, 4.5f));
+        /* Crisp dotted pixel aim line */
+        for (int k = 1; k <= 12; k++) {
+            float u = (float)k / 12.0f;
+            DrawRectangle(hx + (int)((ax - hx) * u), hy + (int)((ay - hy) * u), 2, 2,
+                          (Color){sp->accent.r, sp->accent.g, sp->accent.b, 150});
+        }
+        /* Green host ring */
+        DrawRectangleLines(hx - 12, hy + 4, 24, 10, COL_GREEN);
+    }
+
+    /* Optional CCTV filters */
+    if (filter_mode == 1)      DrawRectangleRec(viewport, (Color){12, 58, 22, 65});
+    else if (filter_mode == 2) DrawRectangleRec(viewport, (Color){62, 14, 72, 72});
+    else if (filter_mode == 3) {
+        for (int y = (int)viewport.y; y < (int)(viewport.y + viewport.height); y += 12) {
+            DrawLine((int)viewport.x, y, (int)(viewport.x + viewport.width), y, (Color){72, 224, 248, 34});
         }
     }
 
     EndScissorMode();
 }
 
-/* ==================== FIRST-PERSON GUARD HIJACK (3D RAYCASTER) ==================== */
+void FacilityDrawCameraView(const Facility *f, int cam_idx, Rectangle feed, int filter_mode,
+                            float time_sec, int selected_guard_idx) {
+    if (cam_idx < 0 || cam_idx >= f->cam_count) cam_idx = 0;
+    const FacilityRoom *rm = &f->rooms[f->cams[cam_idx].room_id];
+    float cam_cx = (float)rm->x + (float)rm->w * 0.5f;
+    float cam_cy = (float)rm->y + (float)rm->h * 0.5f;
+    FacilityDrawTopDown(f, feed, cam_cx, cam_cy, 1.35f, filter_mode, time_sec, selected_guard_idx, false);
+}
+
+/* ==================== GUARD HIJACK CONTROLLER (TOP-DOWN FIRERED + 1P TOGGLE) ==================== */
 
 bool FacilityStartHijack(Facility *f, int guard_idx) {
     if (guard_idx < 0 || guard_idx >= f->guard_count) return false;
     GuardObj *g = &f->guards[guard_idx];
     if (g->state == GUARD_DEAD || g->state == GUARD_KNOCKED_OUT) return false;
 
-    /* Release any previously hijacked guard */
     if (f->fps.active && f->fps.hijacked_guard_idx >= 0 && f->fps.hijacked_guard_idx < f->guard_count) {
         GuardObj *old = &f->guards[f->fps.hijacked_guard_idx];
         if (old->state == GUARD_HIJACKED) old->state = GUARD_PATROL;
@@ -347,16 +531,20 @@ bool FacilityStartHijack(Facility *f, int guard_idx) {
 
     g->state = GUARD_HIJACKED;
     f->fps.active             = true;
+    f->fps.first_person_mode  = false; /* Default: FireRed 3/4 Top-Down! Press V for 1P! */
     f->fps.hijacked_guard_idx = guard_idx;
     f->fps.target_limb        = LIMB_HEAD;
+    f->fps.cam_x              = g->base.x;
+    f->fps.cam_y              = g->base.y;
     f->fps.weapon_anim        = 0.0f;
     f->fps.weapon_cd          = 0.0f;
     f->fps.knockout_anim      = 0.0f;
     f->fps.ability_timer      = 0.0f;
     f->fps.damage_flash       = 0.0f;
     f->fps.hit_marker_t       = 0.0f;
+    f->fps.fx_t               = 0.0f;
     snprintf(f->fps.combat_feed, sizeof(f->fps.combat_feed),
-             "NEURAL LINK: %s [%s] // LMB:KILL  RMB/F:NOCAUTE  R:MEMBRO",
+             "HIJACK TOP-DOWN: %s [%s] // LMB:MATAR  RMB/F:NOCAUTEAR  V:1P",
              g->callsign, g->role_title);
     f->fps.combat_feed_t = 4.5f;
     return true;
@@ -371,7 +559,6 @@ void FacilityStopHijack(Facility *f) {
     f->fps.hijacked_guard_idx = -1;
 }
 
-/* Find best guard in front of hijacked host's crosshair within range */
 static int find_aimed_guard(const Facility *f, const GuardObj *host, float max_range) {
     int best = -1;
     float best_score = 999.0f;
@@ -387,9 +574,8 @@ static int find_aimed_guard(const Facility *f, const GuardObj *host, float max_r
         if (dist > max_range || dist < 0.05f) continue;
 
         float dot = (dx / dist) * fx + (dy / dist) * fy;
-        if (dot < 0.80f) continue; /* Within ~36 deg cone */
+        if (dot < 0.68f) continue;
 
-        /* Verify no solid wall blocks line of sight */
         int steps = (int)(dist * 6.0f);
         bool blocked = false;
         for (int s = 1; s < steps; s++) {
@@ -401,7 +587,7 @@ static int find_aimed_guard(const Facility *f, const GuardObj *host, float max_r
         }
         if (blocked) continue;
 
-        float score = dist * (1.5f - dot);
+        float score = dist * (1.6f - dot);
         if (score < best_score) {
             best_score = score;
             best = i;
@@ -425,8 +611,8 @@ void FacilityUpdateFPS(Facility *f, float dt, bool sfx_enabled, int *out_credits
     if (f->fps.hit_marker_t > 0.0f)  f->fps.hit_marker_t  = fmaxf(0.0f, f->fps.hit_marker_t - dt * 3.0f);
     if (f->fps.combat_feed_t > 0.0f) f->fps.combat_feed_t = fmaxf(0.0f, f->fps.combat_feed_t - dt);
     if (f->fps.ability_timer > 0.0f) f->fps.ability_timer = fmaxf(0.0f, f->fps.ability_timer - dt);
+    if (f->fps.fx_t > 0.0f)          f->fps.fx_t          = fmaxf(0.0f, f->fps.fx_t - dt * 4.2f);
 
-    /* Host died -> sever neural link */
     if (host->hp <= 0) {
         host->state = GUARD_DEAD;
         FacilityStopHijack(f);
@@ -434,33 +620,93 @@ void FacilityUpdateFPS(Facility *f, float dt, bool sfx_enabled, int *out_credits
         return;
     }
 
-    /* Turning: Mouse horizontal delta (when hovering canvas) + Q/E or Left/Right arrows */
-    float turn = 0.0f;
-    if (IsKeyDown(KEY_LEFT)  || IsKeyDown(KEY_Q)) turn -= 2.4f * dt;
-    if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_E)) turn += 2.4f * dt;
-    Vector2 mdelta = GetMouseDelta();
-    if (fabsf(mdelta.x) > 0.01f && fabsf(mdelta.x) < 120.0f) {
-        turn += mdelta.x * 0.0055f;
+    /* Toggle camera between Top-Down FireRed RPG and 1st-Person! */
+    if (IsKeyPressed(KEY_V)) {
+        f->fps.first_person_mode = !f->fps.first_person_mode;
+        AudioPlay(SFX_SELECT, sfx_enabled);
+        snprintf(f->fps.combat_feed, sizeof(f->fps.combat_feed),
+                 f->fps.first_person_mode ? "CAMERA: 1A PESSOA (V PARA TOP-DOWN)" : "CAMERA: TOP-DOWN FIRERED (V PARA 1P)");
+        f->fps.combat_feed_t = 2.0f;
     }
-    host->base.angle += turn;
 
-    /* Movement: WASD / Up/Down */
-    float fwd = 0.0f, strafe = 0.0f;
-    if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP))   fwd += 1.0f;
-    if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) fwd -= 1.0f;
-    if (IsKeyDown(KEY_A)) strafe -= 1.0f;
-    if (IsKeyDown(KEY_D)) strafe += 1.0f;
+    float spd = (host->implant == IMPLANT_SANDEVISTAN && f->fps.ability_timer > 0.0f) ? 4.6f : 3.0f;
+    float mx = 0.0f, my = 0.0f;
 
-    float spd = (host->implant == IMPLANT_SANDEVISTAN && f->fps.ability_timer > 0.0f) ? 4.4f : 2.75f;
-    float mx = (cosf(host->base.angle) * fwd - sinf(host->base.angle) * strafe) * spd * dt;
-    float my = (sinf(host->base.angle) * fwd + cosf(host->base.angle) * strafe) * spd * dt;
+    if (!f->fps.first_person_mode) {
+        /* POKÉMON FIRERED 8-DIRECTION TOP-DOWN MOVEMENT + 360° MOUSE AIM! */
+        if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP))    my -= 1.0f;
+        if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN))  my += 1.0f;
+        if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT))  mx -= 1.0f;
+        if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) mx += 1.0f;
+        float len = hypotf(mx, my);
+        if (len > 0.01f) {
+            mx = (mx / len) * spd * dt;
+            my = (my / len) * spd * dt;
+            host->ko_stars_t += dt * 11.0f; /* Walk bob */
+        }
+
+        /* Aim directly toward custom pixel mouse cursor in world space! */
+        Vector2 mp = GfxMousePos();
+        float tile_scale = 1.45f;
+        float scale = (float)TILE_PX * tile_scale;
+        float ox = (float)VIRTUAL_W * 0.5f - f->fps.cam_x * scale;
+        float oy = (float)VIRTUAL_H * 0.5f - f->fps.cam_y * scale;
+        float hx = ox + host->base.x * scale;
+        float hy = oy + host->base.y * scale - scale * 0.35f;
+        if (mp.x >= 0 && mp.y >= 0) {
+            host->base.angle = atan2f(mp.y - hy, mp.x - hx);
+        }
+    } else {
+        /* 1ST-PERSON MOVEMENT & MOUSE LOOK */
+        float turn = 0.0f;
+        if (IsKeyDown(KEY_LEFT)  || IsKeyDown(KEY_Q)) turn -= 2.4f * dt;
+        if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_E)) turn += 2.4f * dt;
+        Vector2 mdelta = GetMouseDelta();
+        if (fabsf(mdelta.x) > 0.01f && fabsf(mdelta.x) < 120.0f) turn += mdelta.x * 0.0055f;
+        host->base.angle += turn;
+
+        float fwd = 0.0f, strafe = 0.0f;
+        if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP))   fwd += 1.0f;
+        if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) fwd -= 1.0f;
+        if (IsKeyDown(KEY_A)) strafe -= 1.0f;
+        if (IsKeyDown(KEY_D)) strafe += 1.0f;
+        mx = (cosf(host->base.angle) * fwd - sinf(host->base.angle) * strafe) * spd * dt;
+        my = (sinf(host->base.angle) * fwd + cosf(host->base.angle) * strafe) * spd * dt;
+        if (fabsf(fwd) > 0.1f || fabsf(strafe) > 0.1f) f->fps.pitch_bob += dt * 9.5f;
+    }
 
     float r = 0.26f;
     if (!FacilityIsSolid(f, host->base.x + mx + (mx > 0 ? r : -r), host->base.y)) host->base.x += mx;
     if (!FacilityIsSolid(f, host->base.x, host->base.y + my + (my > 0 ? r : -r))) host->base.y += my;
 
-    if (fabsf(fwd) > 0.1f || fabsf(strafe) > 0.1f) {
-        f->fps.pitch_bob += dt * 9.5f;
+    /* Smooth FireRed camera follow */
+    f->fps.cam_x += (host->base.x - f->fps.cam_x) * fminf(1.0f, dt * 10.0f);
+    f->fps.cam_y += (host->base.y - f->fps.cam_y) * fminf(1.0f, dt * 10.0f);
+
+    /* Interactive E key: Hack nearby terminal console OR jump neural link into aimed guard! */
+    if (!f->fps.first_person_mode && IsKeyPressed(KEY_E)) {
+        bool acted = false;
+        for (int i = 0; i < f->prop_count; i++) {
+            PropObj *p = &f->props[i];
+            if (p->kind == PROP_TERM_CONSOLE && !p->hacked &&
+                hypotf(p->base.x - host->base.x, p->base.y - host->base.y) < 1.55f) {
+                p->hacked = true;
+                acted = true;
+                if (out_credits_delta) *out_credits_delta += 150;
+                AudioPlay(SFX_BREACH_OK, sfx_enabled);
+                snprintf(f->fps.combat_feed, sizeof(f->fps.combat_feed), "TERMINAL HACKEADO! +150 ED EXTRAIDOS");
+                f->fps.combat_feed_t = 2.6f;
+                break;
+            }
+        }
+        if (!acted) {
+            int next_g = find_aimed_guard(f, host, 6.0f);
+            if (next_g >= 0) {
+                FacilityStartHijack(f, next_g);
+                AudioPlay(SFX_SCAN, sfx_enabled);
+                return;
+            }
+        }
     }
 
     /* Cycle targeted limb for dismemberment (R or 1..4) */
@@ -476,24 +722,31 @@ void FacilityUpdateFPS(Facility *f, float dt, bool sfx_enabled, int *out_credits
     if (IsKeyPressed(KEY_THREE)) { f->fps.target_limb = LIMB_RIGHT_ARM; AudioPlay(SFX_MOVE, sfx_enabled); }
     if (IsKeyPressed(KEY_FOUR))  { f->fps.target_limb = LIMB_LEGS;      AudioPlay(SFX_MOVE, sfx_enabled); }
 
-    /* Implant Overclock (Shift) */
     if (IsKeyPressed(KEY_LEFT_SHIFT) && f->fps.ability_timer <= 0.0f) {
         f->fps.ability_timer = 5.0f;
         AudioPlay(SFX_SCAN, sfx_enabled);
-        snprintf(f->fps.combat_feed, sizeof(f->fps.combat_feed),
-                 "IMPLANT OVERCLOCK ACTIVE: %s!", sp->name);
-        f->fps.combat_feed_t = 2.5f;
+        snprintf(f->fps.combat_feed, sizeof(f->fps.combat_feed), "IMPLANT OVERCLOCK: %s!", sp->name);
+        f->fps.combat_feed_t = 2.4f;
     }
 
-    /* LEFT CLICK or SPACE: Lethal Implant Attack (Kills + Dismembers!) */
+    /* LEFT CLICK or SPACE: Lethal Implant Strike + Dismemberment! */
     if ((IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_SPACE)) && f->fps.weapon_cd <= 0.0f) {
         f->fps.weapon_anim = 1.0f;
         f->fps.weapon_cd   = sp->cooldown;
         AudioPlay(SFX_SLASH, sfx_enabled);
 
         int tid = find_aimed_guard(f, host, sp->range);
+        f->fps.fx_x  = host->base.x;
+        f->fps.fx_y  = host->base.y;
+        f->fps.fx_tx = host->base.x + cosf(host->base.angle) * fminf(sp->range, 2.2f);
+        f->fps.fx_ty = host->base.y + sinf(host->base.angle) * fminf(sp->range, 2.2f);
+        f->fps.fx_is_ko = false;
+        f->fps.fx_t = 1.0f;
+
         if (tid >= 0) {
             GuardObj *target = &f->guards[tid];
+            f->fps.fx_tx = target->base.x;
+            f->fps.fx_ty = target->base.y;
             bool was_alive = (target->state != GUARD_DEAD && target->state != GUARD_KNOCKED_OUT);
             bool is_crit = (host->implant == IMPLANT_CRIT_OPTICS) ||
                            (f->fps.target_limb == LIMB_HEAD) ||
@@ -505,18 +758,14 @@ void FacilityUpdateFPS(Facility *f, float dt, bool sfx_enabled, int *out_credits
             bool severed = GuardApplyHit(target, &f->world, dmg, f->fps.target_limb, false,
                                          host->base.x, host->base.y, log, (int)sizeof(log));
             f->alert_level = 75;
-            f->fps.hit_marker_t      = 0.45f;
-            f->fps.last_hit_crit     = is_crit;
+            f->fps.hit_marker_t       = 0.45f;
+            f->fps.last_hit_crit      = is_crit;
             f->fps.last_hit_dismember = severed;
             snprintf(f->fps.combat_feed, sizeof(f->fps.combat_feed), "%s", log);
             f->fps.combat_feed_t = 3.0f;
 
-            if (severed) {
-                f->fps.dismembers++;
-                AudioPlay(SFX_DISMEMBER, sfx_enabled);
-            } else if (is_crit) {
-                AudioPlay(SFX_CRIT, sfx_enabled);
-            }
+            if (severed) { f->fps.dismembers++; AudioPlay(SFX_DISMEMBER, sfx_enabled); }
+            else if (is_crit) { AudioPlay(SFX_CRIT, sfx_enabled); }
 
             if (was_alive && target->state == GUARD_DEAD) {
                 f->fps.kills++;
@@ -532,25 +781,27 @@ void FacilityUpdateFPS(Facility *f, float dt, bool sfx_enabled, int *out_credits
         f->fps.weapon_cd     = 0.45f;
         AudioPlay(SFX_KNOCKOUT, sfx_enabled);
 
-        float ko_range = (host->implant == IMPLANT_EMP_PALM) ? 5.2f : 2.9f;
+        float ko_range = (host->implant == IMPLANT_EMP_PALM) ? 5.2f : 3.0f;
         int tid = find_aimed_guard(f, host, ko_range);
         if (tid >= 0) {
             GuardObj *target = &f->guards[tid];
+            f->fps.fx_x = host->base.x; f->fps.fx_y = host->base.y;
+            f->fps.fx_tx = target->base.x; f->fps.fx_ty = target->base.y;
+            f->fps.fx_is_ko = true; f->fps.fx_t = 1.0f;
+
             bool was_up = (target->state != GUARD_KNOCKED_OUT && target->state != GUARD_DEAD);
             int ko_power = (host->implant == IMPLANT_SHOCK_KNUCKLES || host->implant == IMPLANT_EMP_PALM) ? 110 : 65;
             char log[96] = {0};
             bool ko_now = GuardApplyHit(target, &f->world, ko_power, LIMB_TORSO, true,
                                         host->base.x, host->base.y, log, (int)sizeof(log));
             f->fps.hit_marker_t = 0.4f;
-            f->fps.last_hit_crit = false;
-            f->fps.last_hit_dismember = false;
             snprintf(f->fps.combat_feed, sizeof(f->fps.combat_feed), "%s", log);
             f->fps.combat_feed_t = 3.0f;
 
             if (was_up && ko_now) {
                 f->fps.knockouts++;
                 if (out_credits_delta) *out_credits_delta += 180;
-                if (out_heat_delta)    *out_heat_delta += 2; /* Much lower heat than lethal! */
+                if (out_heat_delta)    *out_heat_delta += 2;
             }
         } else {
             snprintf(f->fps.combat_feed, sizeof(f->fps.combat_feed), "APROXIME-SE DO GUARDA PARA NOCAUTEAR (RMB / F)");
@@ -558,94 +809,108 @@ void FacilityUpdateFPS(Facility *f, float dt, bool sfx_enabled, int *out_credits
         }
     }
 
-    /* Update rest of facility (enemy guards AI, flying severed limbs, sparks/blood!) */
     float world_dt = (host->implant == IMPLANT_SANDEVISTAN && f->fps.ability_timer > 0.0f) ? (dt * 0.35f) : dt;
     FacilityUpdate(f, world_dt);
 }
 
-/* Draw first-person cyberware hands & weapon matching the hijacked guard's unique implant */
+/* First-person cyberware hands (shown when player toggles V -> 1P) */
 static void draw_fps_cyberware_hands(const GuardObj *host, const FPSHijackState *fps, float t) {
     float bob_x = sinf(fps->pitch_bob) * 5.0f;
     float bob_y = fabsf(cosf(fps->pitch_bob)) * 5.0f;
     float slash = fps->weapon_anim;
-    float ko    = fps->knockout_anim;
     const GuardImplantSpec *sp = GuardGetImplantSpec(host->implant);
 
     if (host->implant == IMPLANT_MANTIS_BLADES || host->implant == IMPLANT_SANDEVISTAN) {
-        /* DUAL GLEAMING PIXEL-ART MANTIS BLADES (Garras Louva-a-Deus!) */
         int lx = (int)(78 + bob_x + slash * 115.0f);
         int ly = (int)(358 + bob_y - slash * 72.0f);
         int rx = (int)(562 + bob_x - slash * 115.0f);
         int ry = (int)(358 + bob_y - slash * 72.0f);
-
-        /* Left cyber forearm + hinged mantis blade */
-        DrawTriangle((Vector2){(float)lx - 26, (float)ly},
-                     (Vector2){(float)lx + 8,  (float)ly},
-                     (Vector2){(float)lx + 54, (float)ly - 132},
-                     (Color){52, 68, 86, 255});
-        DrawTriangle((Vector2){(float)lx - 6,  (float)ly - 22},
-                     (Vector2){(float)lx + 12, (float)ly - 18},
-                     (Vector2){(float)lx + 62, (float)ly - 146},
-                     (Color){175, 206, 224, 255});
+        DrawTriangle((Vector2){(float)lx - 26, (float)ly}, (Vector2){(float)lx + 8, (float)ly},
+                     (Vector2){(float)lx + 54, (float)ly - 132}, (Color){52, 68, 86, 255});
+        DrawTriangle((Vector2){(float)lx - 6, (float)ly - 22}, (Vector2){(float)lx + 12, (float)ly - 18},
+                     (Vector2){(float)lx + 62, (float)ly - 146}, (Color){175, 206, 224, 255});
         DrawLine(lx + 10, ly - 20, lx + 62, ly - 146, sp->accent);
-        DrawLine(lx + 11, ly - 20, lx + 63, ly - 146, WHITE);
-
-        /* Right cyber forearm + hinged mantis blade */
-        DrawTriangle((Vector2){(float)rx - 8,  (float)ry},
-                     (Vector2){(float)rx + 26, (float)ry},
-                     (Vector2){(float)rx - 54, (float)ry - 132},
-                     (Color){52, 68, 86, 255});
-        DrawTriangle((Vector2){(float)rx - 12, (float)ry - 18},
-                     (Vector2){(float)rx + 6,  (float)ry - 22},
-                     (Vector2){(float)rx - 62, (float)ry - 146},
-                     (Color){175, 206, 224, 255});
+        DrawTriangle((Vector2){(float)rx - 8, (float)ry}, (Vector2){(float)rx + 26, (float)ry},
+                     (Vector2){(float)rx - 54, (float)ry - 132}, (Color){52, 68, 86, 255});
+        DrawTriangle((Vector2){(float)rx - 12, (float)ry - 18}, (Vector2){(float)rx + 6, (float)ry - 22},
+                     (Vector2){(float)rx - 62, (float)ry - 146}, (Color){175, 206, 224, 255});
         DrawLine(rx - 10, ry - 20, rx - 62, ry - 146, sp->accent);
-        DrawLine(rx - 11, ry - 20, rx - 63, ry - 146, WHITE);
-
-        if (slash > 0.35f) {
-            /* Razor slash arc across center screen */
-            DrawLine(210, 220, 430, 128, sp->accent);
-            DrawLine(214, 224, 434, 132, WHITE);
-        }
-    } else if (host->implant == IMPLANT_CRIT_OPTICS || host->implant == IMPLANT_SUBDERMAL_ARMOR) {
-        /* Smart-Gun / Tactical Carbine with laser sight */
+    } else {
         int gx = (int)(404 + bob_x);
         int gy = (int)(248 + bob_y + slash * 24.0f);
         DrawRectangle(gx, gy, 74, 34, (Color){26, 36, 48, 255});
-        DrawRectangle(gx + 6, gy + 4, 62, 10, (Color){44, 58, 76, 255});
         DrawRectangleLines(gx, gy, 74, 34, sp->accent);
         DrawRectangle(gx + 10, gy + 34, 26, 80, (Color){18, 26, 36, 255});
-        DrawRectangle(gx + 12, gy + 8, 28, 3, sp->accent);
-        if (slash > 0.55f) {
-            DrawCircle(320, 180, 14.0f * slash, (Color){255, 210, 110, 190});
-            DrawLine(gx + 4, gy + 6, 320, 180, sp->accent);
+        (void)t;
+    }
+}
+
+static void draw_1p_raycaster(const Facility *f, float time_sec) {
+    const GuardObj *host = &f->guards[f->fps.hijacked_guard_idx];
+    const GuardImplantSpec *sp = GuardGetImplantSpec(host->implant);
+
+    DrawRectangleGradientV(0, 0, VIRTUAL_W, VIRTUAL_H / 2, (Color){6, 10, 18, 255}, (Color){14, 22, 34, 255});
+    DrawRectangleGradientV(0, VIRTUAL_H / 2, VIRTUAL_W, VIRTUAL_H / 2, (Color){12, 18, 28, 255}, (Color){5, 9, 15, 255});
+
+    const int NUM_RAYS = 160;
+    const float FOV = 1.10f;
+    static float zbuf[160];
+
+    for (int col = 0; col < NUM_RAYS; col++) {
+        float ray_ang = host->base.angle - FOV * 0.5f + ((float)col / (float)NUM_RAYS) * FOV;
+        float rdx = cosf(ray_ang), rdy = sinf(ray_ang);
+        int map_x = (int)floorf(host->base.x), map_y = (int)floorf(host->base.y);
+        float delta_x = (fabsf(rdx) < 1e-5f) ? 1e5f : fabsf(1.0f / rdx);
+        float delta_y = (fabsf(rdy) < 1e-5f) ? 1e5f : fabsf(1.0f / rdy);
+        int step_x, step_y;
+        float side_x, side_y;
+        if (rdx < 0) { step_x = -1; side_x = (host->base.x - (float)map_x) * delta_x; }
+        else         { step_x =  1; side_x = ((float)map_x + 1.0f - host->base.x) * delta_x; }
+        if (rdy < 0) { step_y = -1; side_y = (host->base.y - (float)map_y) * delta_y; }
+        else         { step_y =  1; side_y = ((float)map_y + 1.0f - host->base.y) * delta_y; }
+        int side = 0;
+        FacilityTile hit = TILE_WALL_CONCRETE;
+        for (int s = 0; s < 32; s++) {
+            if (side_x < side_y) { side_x += delta_x; map_x += step_x; side = 0; }
+            else                 { side_y += delta_y; map_y += step_y; side = 1; }
+            if (map_x < 0 || map_x >= FAC_GRID_W || map_y < 0 || map_y >= FAC_GRID_H) break;
+            if (f->grid[map_y][map_x] != TILE_FLOOR && f->grid[map_y][map_x] != TILE_DOOR) {
+                hit = f->grid[map_y][map_x];
+                break;
+            }
         }
-    } else {
-        /* Hydraulic Shock Knuckles / EMP Palm Gauntlets */
-        int punch = (int)((slash > ko ? slash : ko) * 68.0f);
-        int lx = (int)(110 + bob_x + punch);
-        int ly = (int)(278 + bob_y - punch);
-        int rx = (int)(460 + bob_x - punch);
-        int ry = (int)(278 + bob_y - punch);
-
-        DrawRectangle(lx, ly, 62, 86, (Color){38, 46, 58, 255});
-        DrawRectangleLines(lx, ly, 62, 86, sp->accent);
-        DrawRectangle(lx + 8, ly + 8, 46, 14, sp->accent);
-
-        DrawRectangle(rx, ry, 62, 86, (Color){38, 46, 58, 255});
-        DrawRectangleLines(rx, ry, 62, 86, sp->accent);
-        DrawRectangle(rx + 8, ry + 8, 46, 14, sp->accent);
-
-        if (punch > 15) {
-            float pulse = 0.6f + 0.4f * sinf(t * 25.0f);
-            DrawCircleLines(320, 180, 22.0f * pulse, sp->accent);
-        }
+        float raw = (side == 0) ? (side_x - delta_x) : (side_y - delta_y);
+        float perp = fmaxf(0.08f, raw * cosf(ray_ang - host->base.angle));
+        zbuf[col] = perp;
+        int wh = (int)((float)VIRTUAL_H * 0.92f / perp);
+        int y0 = (VIRTUAL_H - wh) / 2;
+        float shade = (1.0f / (1.0f + perp * 0.24f)) * (side ? 0.76f : 1.0f);
+        Color bc = (hit == TILE_WALL_GLASS) ? (Color){26, 72, 102, 255}
+                 : (hit == TILE_WALL_SERVER ? (Color){18, 30, 44, 255} : (Color){44, 56, 72, 255});
+        DrawRectangle(col * 4, y0, 4, wh, (Color){(unsigned char)(bc.r * shade), (unsigned char)(bc.g * shade), (unsigned char)(bc.b * shade), 255});
     }
 
-    /* Non-lethal knockout lunge glove sweep */
-    if (ko > 0.25f) {
-        DrawCircleLines(320, 180, 32.0f * ko, COL_CYAN);
+    int aimed_idx = find_aimed_guard(f, host, sp->range);
+    for (int i = 0; i < f->guard_count; i++) {
+        const GuardObj *g = &f->guards[i];
+        if (g == host) continue;
+        float dx = g->base.x - host->base.x, dy = g->base.y - host->base.y;
+        float dist = hypotf(dx, dy);
+        if (dist < 0.25f) continue;
+        float ang = atan2f(dy, dx) - host->base.angle;
+        while (ang >  3.14159f) ang -= 6.28318f;
+        while (ang < -3.14159f) ang += 6.28318f;
+        if (fabsf(ang) > FOV * 0.7f) continue;
+        float perp = dist * cosf(ang);
+        float sx = (0.5f + ang / FOV) * (float)VIRTUAL_W;
+        int col = (int)(sx / 4.0f);
+        if (col < 0 || col >= NUM_RAYS || perp > zbuf[col] + 0.15f) continue;
+        float sh = ((float)VIRTUAL_H * 0.90f) / perp;
+        float sw = sh * 0.75f;
+        Rectangle dst = {sx - sw * 0.5f, (float)VIRTUAL_H * 0.5f - sh * 0.48f, sw, sh};
+        GuardDrawModularSprite(g, dst, WHITE, i == aimed_idx, f->fps.target_limb);
     }
+    draw_fps_cyberware_hands(host, &f->fps, time_sec);
 }
 
 void FacilityDrawFPS(const Facility *f, float time_sec) {
@@ -653,225 +918,16 @@ void FacilityDrawFPS(const Facility *f, float time_sec) {
     const GuardObj *host = &f->guards[f->fps.hijacked_guard_idx];
     const GuardImplantSpec *sp = GuardGetImplantSpec(host->implant);
 
-    /* Ceiling & Wet Corporate Floor Gradient */
-    DrawRectangleGradientV(0, 0, VIRTUAL_W, VIRTUAL_H / 2, (Color){6, 10, 18, 255}, (Color){14, 22, 34, 255});
-    DrawRectangleGradientV(0, VIRTUAL_H / 2, VIRTUAL_W, VIRTUAL_H / 2, (Color){12, 18, 28, 255}, (Color){5, 9, 15, 255});
-
-    /* Subtle floor perspective light strips */
-    for (int y = VIRTUAL_H / 2 + 8; y < VIRTUAL_H; y += 14) {
-        DrawRectangle(0, y, VIRTUAL_W, 1, (Color){28, 52, 74, 34});
-    }
-
-    /* Real-time 2.5D Pixel-Art Raycaster (160 columns x 4px wide = ultra fast & crisp!) */
-    const int   NUM_RAYS = 160;
-    const float FOV      = 1.10f;
-    static float zbuf[160];
-
-    for (int col = 0; col < NUM_RAYS; col++) {
-        float ray_ang = host->base.angle - FOV * 0.5f + ((float)col / (float)NUM_RAYS) * FOV;
-        float rdx = cosf(ray_ang);
-        float rdy = sinf(ray_ang);
-
-        int map_x = (int)floorf(host->base.x);
-        int map_y = (int)floorf(host->base.y);
-        float delta_x = (fabsf(rdx) < 1e-5f) ? 1e5f : fabsf(1.0f / rdx);
-        float delta_y = (fabsf(rdy) < 1e-5f) ? 1e5f : fabsf(1.0f / rdy);
-
-        int step_x, step_y;
-        float side_x, side_y;
-        if (rdx < 0) { step_x = -1; side_x = (host->base.x - (float)map_x) * delta_x; }
-        else         { step_x =  1; side_x = ((float)map_x + 1.0f - host->base.x) * delta_x; }
-        if (rdy < 0) { step_y = -1; side_y = (host->base.y - (float)map_y) * delta_y; }
-        else         { step_y =  1; side_y = ((float)map_y + 1.0f - host->base.y) * delta_y; }
-
-        int side = 0;
-        FacilityTile hit_tile = TILE_WALL_CONCRETE;
-        for (int step = 0; step < 36; step++) {
-            if (side_x < side_y) { side_x += delta_x; map_x += step_x; side = 0; }
-            else                 { side_y += delta_y; map_y += step_y; side = 1; }
-            if (map_x < 0 || map_x >= FAC_GRID_W || map_y < 0 || map_y >= FAC_GRID_H) {
-                hit_tile = TILE_WALL_CONCRETE;
-                break;
-            }
-            FacilityTile t = f->grid[map_y][map_x];
-            if (t != TILE_FLOOR && t != TILE_DOOR) {
-                hit_tile = t;
-                break;
-            }
-        }
-
-        float raw_dist = (side == 0) ? (side_x - delta_x) : (side_y - delta_y);
-        if (raw_dist < 0.08f) raw_dist = 0.08f;
-        float perp = raw_dist * cosf(ray_ang - host->base.angle);
-        if (perp < 0.08f) perp = 0.08f;
-        zbuf[col] = perp;
-
-        int wall_h = (int)((float)VIRTUAL_H * 0.92f / perp);
-        int y0 = (VIRTUAL_H - wall_h) / 2;
-        float shade = 1.0f / (1.0f + perp * 0.24f);
-        if (side == 1) shade *= 0.76f;
-
-        Color base_c = (hit_tile == TILE_WALL_GLASS) ? (Color){26, 72, 102, 255}
-                     : (hit_tile == TILE_WALL_SERVER ? (Color){18, 30, 44, 255}
-                     : (Color){44, 56, 72, 255});
-        Color wc = {
-            (unsigned char)(base_c.r * shade),
-            (unsigned char)(base_c.g * shade),
-            (unsigned char)(base_c.b * shade),
-            255
-        };
-
-        int sx = col * 4;
-        DrawRectangle(sx, y0, 4, wall_h, wc);
-
-        /* Procedural pixel-art wall details (neon trim, server LEDs, panel seams) */
-        float wall_u = (side == 0) ? (host->base.y + raw_dist * rdy) : (host->base.x + raw_dist * rdx);
-        wall_u -= floorf(wall_u);
-        int band = (int)(wall_u * 8.0f);
-
-        if (band == 0) {
-            DrawRectangle(sx, y0, 4, wall_h, (Color){0, 0, 0, 55});
-        }
-        if (hit_tile == TILE_WALL_SERVER && (band == 2 || band == 5)) {
-            int led_y = y0 + wall_h / 3;
-            bool blink = ((int)(time_sec * 5.0f) + map_x + map_y + band) % 3 != 0;
-            DrawRectangle(sx, led_y, 4, 3, blink ? COL_CYAN : COL_BORDER);
-            DrawRectangle(sx, led_y + wall_h / 5, 4, 3, blink ? COL_AMBER : COL_BORDER_DIM);
-        } else if (hit_tile == TILE_WALL_GLASS && wall_h > 20) {
-            DrawRectangle(sx, y0 + 2, 4, 3, (Color){72, 224, 248, (unsigned char)(190 * shade)});
-            DrawRectangle(sx, y0 + wall_h - 4, 4, 2, (Color){72, 224, 248, (unsigned char)(120 * shade)});
-        } else if (wall_h > 24) {
-            DrawRectangle(sx, y0 + wall_h - 3, 4, 2, (Color){245, 178, 68, (unsigned char)(90 * shade)});
-        }
-    }
-
-    /* Depth-sort and render realistic pixel-art Guard sprites in 3D space! */
-    int order[FAC_MAX_GUARDS];
-    float dists[FAC_MAX_GUARDS];
-    int n_vis = 0;
-    for (int i = 0; i < f->guard_count; i++) {
-        const GuardObj *g = &f->guards[i];
-        if (g == host) continue;
-        float dx = g->base.x - host->base.x;
-        float dy = g->base.y - host->base.y;
-        order[n_vis] = i;
-        dists[n_vis] = dx * dx + dy * dy;
-        n_vis++;
-    }
-    for (int i = 0; i < n_vis - 1; i++) {
-        for (int j = i + 1; j < n_vis; j++) {
-            if (dists[j] > dists[i]) {
-                float td = dists[i]; dists[i] = dists[j]; dists[j] = td;
-                int   to = order[i]; order[i] = order[j]; order[j] = to;
-            }
-        }
-    }
-
     int aimed_idx = find_aimed_guard(f, host, sp->range);
 
-    for (int k = 0; k < n_vis; k++) {
-        const GuardObj *g = &f->guards[order[k]];
-        float dx = g->base.x - host->base.x;
-        float dy = g->base.y - host->base.y;
-        float dist = sqrtf(dx * dx + dy * dy);
-        if (dist < 0.25f) continue;
-
-        float ang = atan2f(dy, dx) - host->base.angle;
-        while (ang >  3.14159f) ang -= 6.28318f;
-        while (ang < -3.14159f) ang += 6.28318f;
-        if (fabsf(ang) > FOV * 0.72f) continue;
-
-        float perp = dist * cosf(ang);
-        if (perp < 0.22f) continue;
-
-        float screen_x = (0.5f + ang / FOV) * (float)VIRTUAL_W;
-        int ray_col = (int)(screen_x / 4.0f);
-        if (ray_col < 0) ray_col = 0;
-        if (ray_col >= NUM_RAYS) ray_col = NUM_RAYS - 1;
-        if (perp > zbuf[ray_col] + 0.15f) continue; /* Occluded by wall */
-
-        float spr_h = ((float)VIRTUAL_H * 0.90f) / perp;
-        float spr_w = spr_h * 0.75f;
-        Rectangle dst = {screen_x - spr_w * 0.5f, (float)VIRTUAL_H * 0.5f - spr_h * 0.48f, spr_w, spr_h};
-
-        float sh = fminf(1.0f, 1.25f / (1.0f + perp * 0.20f));
-        Color tint = {
-            (unsigned char)(255 * sh),
-            (unsigned char)(255 * sh),
-            (unsigned char)(255 * sh),
-            255
-        };
-
-        bool is_aimed = (order[k] == aimed_idx);
-        GuardDrawModularSprite(g, dst, tint,
-                               is_aimed && (host->implant == IMPLANT_CRIT_OPTICS || true),
-                               f->fps.target_limb);
-
-        /* Overhead tactical HP / Implant bar on visible enemy guards */
-        if (g->state != GUARD_DEAD && dist < 8.0f) {
-            int bx = (int)(screen_x - 24);
-            int by = (int)(dst.y - 14);
-            if (by > 28) {
-                const GuardImplantSpec *gsp = GuardGetImplantSpec(g->implant);
-                UiMicro(g->state == GUARD_KNOCKED_OUT ? "NOCAUTEADO" : gsp->short_tag, bx, by - 9,
-                        g->state == GUARD_KNOCKED_OUT ? COL_CYAN : gsp->accent);
-                DrawRectangle(bx, by, 48, 4, COL_PANEL_DARK);
-                int fill = (46 * g->hp) / (g->max_hp > 0 ? g->max_hp : 1);
-                DrawRectangle(bx + 1, by + 1, fill, 2, g->state == GUARD_KNOCKED_OUT ? COL_BLUE : COL_CRIMSON);
-            }
-        }
+    if (!f->fps.first_person_mode) {
+        /* FULL-SCREEN POKÉMON FIRERED 3/4 TOP-DOWN REALISTIC PIXEL-ART VIEW! */
+        Rectangle vp = {0, 28, VIRTUAL_W, VIRTUAL_H - 46};
+        FacilityDrawTopDown(f, vp, f->fps.cam_x, f->fps.cam_y, 1.45f, 0, time_sec, aimed_idx, true);
+    } else {
+        draw_1p_raycaster(f, time_sec);
     }
 
-    /* Render severed limbs flying / lying on floor in 3D space! */
-    for (int i = 0; i < f->debris_count; i++) {
-        const SeveredLimbObj *d = &f->debris[i];
-        float dx = d->base.x - host->base.x;
-        float dy = d->base.y - host->base.y;
-        float dist = sqrtf(dx * dx + dy * dy);
-        if (dist < 0.2f || dist > 10.0f) continue;
-        float ang = atan2f(dy, dx) - host->base.angle;
-        while (ang >  3.14159f) ang -= 6.28318f;
-        while (ang < -3.14159f) ang += 6.28318f;
-        if (fabsf(ang) > FOV * 0.65f) continue;
-        float perp = dist * cosf(ang);
-        float sx = (0.5f + ang / FOV) * (float)VIRTUAL_W;
-        int col = (int)(sx / 4.0f);
-        if (col < 0 || col >= NUM_RAYS || perp > zbuf[col]) continue;
-
-        Texture2D tex = AssetsGet(d->sprite_asset);
-        if (tex.id != 0) {
-            Rectangle src = GuardLimbSrcRect(d->limb, tex.width, tex.height);
-            float sz = (95.0f / perp);
-            float sy = (float)VIRTUAL_H * 0.5f + ((0.55f - d->base.z) * (float)VIRTUAL_H * 0.65f) / perp;
-            Rectangle dst = {sx, sy, sz * 0.6f, sz * 0.6f * (src.height / src.width)};
-            DrawTexturePro(tex, src, dst, (Vector2){dst.width * 0.5f, dst.height * 0.5f},
-                           d->spin, (Color){220, 170, 175, 255});
-        }
-    }
-
-    /* Render 3D sparks & blood/coolant pixel particles */
-    for (int i = 0; i < FAC_MAX_PARTICLES; i++) {
-        const PixelParticle *p = &f->particles[i];
-        if (!p->active) continue;
-        float dx = p->x - host->base.x;
-        float dy = p->y - host->base.y;
-        float dist = sqrtf(dx * dx + dy * dy);
-        if (dist < 0.2f || dist > 9.0f) continue;
-        float ang = atan2f(dy, dx) - host->base.angle;
-        while (ang >  3.14159f) ang -= 6.28318f;
-        while (ang < -3.14159f) ang += 6.28318f;
-        if (fabsf(ang) > FOV * 0.65f) continue;
-        float perp = dist * cosf(ang);
-        int sx = (int)((0.5f + ang / FOV) * (float)VIRTUAL_W);
-        int sy = (int)((float)VIRTUAL_H * 0.5f + ((0.55f - p->z) * (float)VIRTUAL_H * 0.65f) / perp);
-        int sz = (int)fmaxf(2.0f, (float)p->size * 4.0f / perp);
-        DrawRectangle(sx, sy, sz, sz, p->color);
-    }
-
-    /* First-person cyberware hands / Mantis Blades / Smart-Gun */
-    draw_fps_cyberware_hands(host, &f->fps, time_sec);
-
-    /* Damage / Sandevistan screen edge overlays */
     if (f->fps.damage_flash > 0.01f) {
         DrawRectangle(0, 0, VIRTUAL_W, VIRTUAL_H, (Color){220, 24, 42, (unsigned char)(f->fps.damage_flash * 95)});
     }
@@ -879,43 +935,21 @@ void FacilityDrawFPS(const Facility *f, float time_sec) {
         DrawRectangleLinesEx((Rectangle){2, 2, VIRTUAL_W - 4, VIRTUAL_H - 4}, 2.0f, sp->accent);
     }
 
-    /* Center Implant Reticle + Target Limb Selector */
-    int cx = VIRTUAL_W / 2, cy = VIRTUAL_H / 2;
-    Color rc = (aimed_idx >= 0) ? COL_AMBER : sp->accent;
-    DrawLine(cx - 10, cy, cx - 3, cy, rc);
-    DrawLine(cx + 3, cy, cx + 10, cy, rc);
-    DrawLine(cx, cy - 10, cx, cy - 3, rc);
-    DrawLine(cx, cy + 3, cx, cy + 10, rc);
-    if (host->implant == IMPLANT_CRIT_OPTICS && aimed_idx >= 0) {
-        /* Diamond Critical Lock-On HUD */
-        DrawLine(cx, cy - 16, cx + 16, cy, COL_AMBER);
-        DrawLine(cx + 16, cy, cx, cy + 16, COL_AMBER);
-        DrawLine(cx, cy + 16, cx - 16, cy, COL_AMBER);
-        DrawLine(cx - 16, cy, cx, cy - 16, COL_AMBER);
-        UiMicro("2.5X CRIT LOCK", cx - 40, cy - 26, COL_AMBER);
-    }
-    if (f->fps.hit_marker_t > 0.0f) {
-        Color hc = f->fps.last_hit_dismember ? COL_CRIMSON : (f->fps.last_hit_crit ? COL_AMBER : COL_TEXT);
-        DrawLine(cx - 7, cy - 7, cx - 3, cy - 3, hc);
-        DrawLine(cx + 7, cy - 7, cx + 3, cy - 3, hc);
-        DrawLine(cx - 7, cy + 7, cx - 3, cy + 3, hc);
-        DrawLine(cx + 7, cy + 7, cx + 3, cy + 3, hc);
-    }
-
-    /* Top Neural Hijack Cyber-HUD */
-    DrawRectangle(0, 0, VIRTUAL_W, 28, (Color){5, 10, 18, 220});
+    /* Top Neural Hijack HUD */
+    DrawRectangle(0, 0, VIRTUAL_W, 28, (Color){5, 10, 18, 232});
     DrawRectangle(0, 28, VIRTUAL_W, 1, sp->accent);
     char htitle[96];
-    snprintf(htitle, sizeof(htitle), "NEURAL HIJACK // HOST: %s // IMPLANT: %s", host->callsign, sp->name);
+    snprintf(htitle, sizeof(htitle), "%s // HOST: %s // IMPLANT: %s",
+             f->fps.first_person_mode ? "HIJACK 1P" : "TOP-DOWN HIJACK",
+             host->callsign, sp->name);
     UiMicro(htitle, 10, 6, sp->accent);
 
     static const char *kZoneShort[LIMB_COUNT] = {"HEAD", "TORSO", "L-ARM", "R-ARM", "LEGS"};
-    char zone_buf[64];
-    snprintf(zone_buf, sizeof(zone_buf), "AIM LIMB [1-4/R]: %s  |  KILLS:%d  KO:%d  DISM:%d",
+    char zone_buf[72];
+    snprintf(zone_buf, sizeof(zone_buf), "MEMBRO [1-4/R]: %s  |  KILLS:%d  KO:%d  DISM:%d",
              kZoneShort[f->fps.target_limb], f->fps.kills, f->fps.knockouts, f->fps.dismembers);
     UiMicro(zone_buf, 10, 17, COL_TEXT_DIM);
 
-    /* Host HP bar top-right */
     char hpbuf[32];
     snprintf(hpbuf, sizeof(hpbuf), "HOST HP %d/%d", host->hp, host->max_hp);
     UiMicro(hpbuf, VIRTUAL_W - 130, 6, host->hp < 35 ? COL_CRIMSON : COL_GREEN);
@@ -923,9 +957,9 @@ void FacilityDrawFPS(const Facility *f, float time_sec) {
     DrawRectangle(VIRTUAL_W - 129, 18, (116 * host->hp) / (host->max_hp > 0 ? host->max_hp : 1), 4,
                   host->hp < 35 ? COL_CRIMSON : COL_GREEN);
 
-    /* Tactical Minimap top-right below HUD */
+    /* Crisp Tactical Pixel Minimap */
     int mx = VIRTUAL_W - 92, my = 36;
-    DrawRectangle(mx - 2, my - 2, 86, 64, (Color){5, 10, 18, 200});
+    DrawRectangle(mx - 2, my - 2, 86, 64, (Color){5, 10, 18, 210});
     DrawRectangleLines(mx - 2, my - 2, 86, 64, COL_BORDER);
     for (int gy = 0; gy < FAC_GRID_H; gy++) {
         for (int gx = 0; gx < FAC_GRID_W; gx++) {
@@ -940,14 +974,13 @@ void FacilityDrawFPS(const Facility *f, float time_sec) {
         DrawRectangle(mx + (int)(g->base.x * 3.0f), my + (int)(g->base.y * 3.0f), 3, 3, dc);
     }
 
-    /* Combat Feed Banner */
     if (f->fps.combat_feed_t > 0.0f && f->fps.combat_feed[0] != '\0') {
         int fw = UiMicroWidth(f->fps.combat_feed) + 18;
         int fx = (VIRTUAL_W - fw) / 2;
-        UiPanel((Rectangle){(float)fx, 36.0f, (float)fw, 16.0f}, COL_PANEL_DARK, COL_AMBER, COL_AMBER);
-        UiMicro(f->fps.combat_feed, fx + 9, 41, COL_TEXT);
+        UiPanel((Rectangle){(float)fx, 34.0f, (float)fw, 16.0f}, COL_PANEL_DARK, COL_AMBER, COL_AMBER);
+        UiMicro(f->fps.combat_feed, fx + 9, 39, COL_TEXT);
     }
 
-    UiFooterHint("WASD:MOVE  MOUSE/QE:LOOK  LMB:KILL  RMB/F:NOCAUTE  R:MEMBRO",
-                 "SHIFT:OVERCLOCK  ESC:SAIR");
+    UiFooterHint("WASD:ANDAR  MOUSE:MIRAR  LMB:MATAR  RMB/F:NOCAUTE  E:HACK/PULAR  R:MEMBRO",
+                 "V:TOP/1P  ESC:SAIR");
 }

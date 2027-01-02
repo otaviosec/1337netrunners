@@ -1,5 +1,6 @@
 #include "assets.h"
 #include "data.h"
+#include "engine/tileset.h"
 #include <stddef.h>
 
 static Texture2D s_textures[ASSET_COUNT];
@@ -9,6 +10,7 @@ void AssetsLoad(void) {
     if (s_loaded) return;
 
     SetTextureFilter(GetFontDefault().texture, TEXTURE_FILTER_POINT);
+    TilesetLoad();
 
     for (int i = 0; i < ASSET_COUNT; i++) {
         const EmbeddedAsset *ea = AssetDataGet((AssetId)i);
@@ -27,6 +29,7 @@ void AssetsLoad(void) {
 
 void AssetsUnload(void) {
     if (!s_loaded) return;
+    TilesetUnload();
     for (int i = 0; i < ASSET_COUNT; i++) {
         if (s_textures[i].id != 0) {
             UnloadTexture(s_textures[i]);

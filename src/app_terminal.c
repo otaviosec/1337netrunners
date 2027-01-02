@@ -419,7 +419,7 @@ void AppTerminalDraw(const GameState *g, Rectangle win) {
     DrawRectangleLines(wx + 10, iy, (int)win.width - 20, 20, COL_GREEN);
 
     const char *prompt = (g->settings.os_profile == OS_DOORS) ? "C:\\Users\\Runner> "
-                       : (g->settings.os_profile == OS_FUJIN ? "runner@fujin ~ % " : "root@hackos:~# ");
+                       : (g->settings.os_profile == OS_FUJI ? "runner@fuji ~ % " : "root@hackos:~# ");
     char line[96];
     bool blink = ((int)(g->time_sec * 2.5f) % 2) == 0;
     snprintf(line, sizeof(line), "%s%s%s", prompt, t->input, blink ? "_" : "");

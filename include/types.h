@@ -18,7 +18,7 @@ typedef enum {
 typedef enum {
     OS_HACKOS = 0,      /* Parallel of Kali Linux */
     OS_DOORS,           /* Parallel of Windows */
-    OS_FUJIN,           /* Parallel of macOS */
+    OS_FUJI,            /* Parallel of macOS */
     OS_COUNT
 } OsProfile;
 

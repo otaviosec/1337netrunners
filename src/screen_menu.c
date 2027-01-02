@@ -82,7 +82,7 @@ void ScreenTitleDraw(const GameState *g) {
 
     DrawRectangleGradientH(0, 0, 320, VIRTUAL_H, (Color){4, 8, 15, 215}, (Color){4, 8, 15, 0});
 
-    UiMicro("BUILD 3.0 // OBJECT ENGINE // HACKOS + DOORS + FUJIN", 34, 14, COL_TEXT_DIM);
+    UiMicro("BUILD 3.0 // OBJECT ENGINE // HACKOS + DOORS + FUJI", 34, 14, COL_TEXT_DIM);
     float blink = 0.5f + 0.5f * sinf(g->time_sec * 3.5f);
     DrawRectangle(VIRTUAL_W - 124, 14, 5, 5, blink > 0.5f ? COL_GREEN : COL_TEAL);
     UiMicro(g->cloud_signed_in ? "GOOGLE CLOUD SYNC" : "CITY NET ONLINE", VIRTUAL_W - 114, 13, COL_GREEN);
@@ -239,7 +239,7 @@ void ScreenOptionsDraw(const GameState *g) {
         UiButton(opt_btn_rect(i), labels[i], vals[i], g->cursor == i, i == 6 ? COL_AMBER : acc);
     }
 
-    UiFooterHint("HACKOS (KALI)  //  DOORS (WINDOWS)  //  FUJIN (MACOS)", "ESC: BACK TO TITLE");
+    UiFooterHint("HACKOS (KALI)  //  DOORS (WINDOWS)  //  FUJI (MACOS)", "ESC: BACK TO TITLE");
 }
 
 /* ========================= NETWORK LOBBY SCREEN ========================= */

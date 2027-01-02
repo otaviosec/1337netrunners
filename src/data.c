@@ -107,7 +107,7 @@ static const AppInfo kApps[MAX_APPS] = {
     {APP_TERMINAL, "TERMINAL", "TERM",  "OS shell & Breach Protocol matrix"},
     {APP_CAMERAS,  "WATCHDOG", "CAMS",  "Procedural Corp CCTV & Neural Guard Hijack"},
     {APP_CITYMAP,  "CITY GRID","MAP",   "Night City districts & hackable nodes"},
-    {APP_SETTINGS, "SYSTEM",   "CONF",  "Wallpaper, OS (HackOS/Doors/Fujin) & Cloud"},
+    {APP_SETTINGS, "SYSTEM",   "CONF",  "Wallpaper, OS (HackOS/Doors/Fuji) & Cloud"},
     {APP_SOCIAL,   "TRACE/ID", "REP",   "Runner dossier, factions & combat stats"}
 };
 
@@ -179,7 +179,7 @@ static const NewsItem kNews[MAX_NEWS] = {
      "New procedural floor security grids feature neural-linked cyber-enforcers.", "SECURITY"},
     {"AEGIS DISPATCH",     "NEURAL HIJACK WARNING FOR CORP-SEC PERSONNEL",
      "Aegis advises guards to rotate neuro-keys after reports of rogue body-jacking.", "ALERT"},
-    {"UNDERNET PULSE",     "HACKOS, DOORS & FUJIN KERNEL EXPLOITS LEAKED",
+    {"UNDERNET PULSE",     "HACKOS, DOORS & FUJI KERNEL EXPLOITS LEAKED",
      "Runners customize desktops and route surveillance feeds directly to cyberdecks.", "TECH"},
     {"NEO-U BULLETIN",     "CRYPTOLOGY LAB LOCKED DOWN AFTER AUDIT DISPUTE",
      "Faculty warn that privatizing open neural research risks citywide ICE monoculture.", "SCIENCE"}

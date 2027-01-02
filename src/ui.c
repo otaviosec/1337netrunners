@@ -125,7 +125,7 @@ const char *UiOsName(OsProfile os) {
     switch (os) {
         case OS_HACKOS: return "HACKOS 2089";
         case OS_DOORS:  return "DOORS 11";
-        case OS_FUJIN:  return "FUJIN OS X";
+        case OS_FUJI:   return "FUJI OS X";
         default:        return "HACKOS 2089";
     }
 }
@@ -134,7 +134,7 @@ const char *UiOsTagline(OsProfile os) {
     switch (os) {
         case OS_HACKOS: return "KALI-LIKE PENTEST KERNEL";
         case OS_DOORS:  return "WINDOWS-LIKE DESKTOP SHELL";
-        case OS_FUJIN:  return "MAC-LIKE AQUA WORKSPACE";
+        case OS_FUJI:   return "MAC-LIKE AQUA WORKSPACE";
         default:        return "KALI-LIKE PENTEST KERNEL";
     }
 }
@@ -144,7 +144,7 @@ Color UiThemeAccent(const GameState *g) {
     switch (g->settings.os_profile) {
         case OS_HACKOS: return COL_CYAN;
         case OS_DOORS:  return COL_BLUE;
-        case OS_FUJIN:  return COL_VIOLET;
+        case OS_FUJI:   return COL_VIOLET;
         default:        return COL_CYAN;
     }
 }
@@ -154,7 +154,7 @@ Color UiThemeSecondary(const GameState *g) {
     switch (g->settings.os_profile) {
         case OS_HACKOS: return COL_GREEN;
         case OS_DOORS:  return COL_AMBER;
-        case OS_FUJIN:  return COL_SILVER;
+        case OS_FUJI:   return COL_SILVER;
         default:        return COL_GREEN;
     }
 }

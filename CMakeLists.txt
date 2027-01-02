@@ -17,6 +17,7 @@ set(NETRUNNERS_SOURCES
     src/ui.c
     src/data.c
     src/engine/object.c
+    src/engine/tileset.c
     src/engine/debris.c
     src/engine/guard.c
     src/engine/facility.c
